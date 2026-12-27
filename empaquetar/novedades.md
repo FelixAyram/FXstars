@@ -1,12 +1,16 @@
 ## Novedades
 
-- **Iniciar sesión en YouTube:** si aparece "YouTube pide iniciar sesión", entrás desde la misma app y la canción arranca sola. La contraseña la escribís en la página de Google: la app no la ve. También está en **Ajustes > Cuenta de YouTube**.
-- **Más resultados al bajar:** la búsqueda sigue cargando canciones a medida que bajás.
-- **Perfiles arreglados:** nombre, ícono y color se guardan siempre. Hay más íconos, o cualquier emoji que quieras.
-- **Estadísticas por cantante:** promedio, récords, versos perfectos, rango de voz, lo que más canta y sus mejores canciones.
-- **Se actualiza sola:** a partir de esta versión, en Windows las nuevas se bajan solas y se instalan cuando cerrás la app. En Android se bajan con wifi y el sistema te puede pedir que confirmes. Se apaga en **Ajustes > Juego > Versión**.
-- Tocando el ícono de abajo elegís quién canta.
-- Las canciones que cantes desde esta versión se pueden repetir aunque YouTube no responda.
+- **Puntaje de verdad:** cada nota vale según qué tan cerca estuviste. Antes la app perdonaba demasiado. Los récords viejos quedan guardados, pero no compiten con los nuevos.
+- **Pentagrama:** ves qué nota toca, cuál hacés y si llegaste, en verde, naranja o rojo. Las notas son más grandes, siguen mejor la melodía y tienen su sílaba adentro.
+- **Letra fija y más clara**, y carteles explosivos según cómo venís.
+- **Cinco niveles**, de Calentar motores a Experto, con puntaje para aprobar: aplausos si pasás, grillos si no.
+- **Saltar:** un botón (o la tecla S) pasa las partes sin letra. El puntaje sale apenas termina la letra y la música sigue de fondo.
+- **Turnos:** hasta seis personas con un solo micrófono, cada una con su parte y sus puntos.
+- **Tu voz:** qué tipo de voz tenés, dónde afinás mejor, consejos y temas que te quedan cómodos.
+- **Carpetas** por género, duetos, ejercicios para calentar y las que vos armes. La búsqueda tiene filtros.
+- **Miqui**, un asistente que responde sobre la app y tus números, y cambia ajustes si se lo pedís.
+- **Calibración con parlantes (Windows):** hace sonar tu última canción y comprueba que el cantante no sume por vos.
+- **Aspecto nuevo**, con animaciones.
 
 Si ya tenías la app, instalá esta encima: tus perfiles, puntajes y grabaciones se conservan.
 

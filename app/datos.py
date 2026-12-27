@@ -149,7 +149,7 @@ class Store:
         return self._q(f"select profile, title, artist, thumb, song, max(score) score, acc, level, t, v from plays {w} group by profile, song, v order by v desc, score desc limit 80", a)
 
     def recent(self):
-        return self._q("select song id, title, artist, thumb, max(t) t, max(score) best, count(*) n from plays group by song order by t desc limit 24")
+        return self._q("select song id, title, artist, thumb, max(t) t, max(case when v=? then score end) best, count(*) n from plays where substr(song,1,3)<>'ej_' group by song order by t desc limit 24", (PUNTAJE,))
 
     def stats(self, pid):
         """Todo lo de una persona. Los récords cuentan solo con las reglas de puntaje actuales."""

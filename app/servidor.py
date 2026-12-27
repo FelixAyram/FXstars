@@ -18,7 +18,7 @@ import numpy as np
 from aiohttp import WSMsgType, web
 
 from . import actualizar, analysis as an
-from . import ayuda, cancion, catalogo, cuenta, ejercicios, engine, letras, textos, ultrastar, voz
+from . import ayuda, calibrar, cancion, catalogo, cuenta, ejercicios, engine, letras, textos, ultrastar, voz
 from . import youtube as yt
 from . import EMPAQUETADO, HERE, MOVIL, VERSION, movil
 from .datos import COLORS, NIVELES, Store, seal, unseal
@@ -227,7 +227,7 @@ class App:
         run = lambda f, *a: self.loop.run_in_executor(self.pool, f, *a)
         sid = req["id"]
         loc = next((i for i in self.ix.local if i.get("id") == sid), None)
-        if not loc and not re.fullmatch(r"[\w-]{11}", sid):
+        if sid not in ejercicios.LISTA and not loc and not re.fullmatch(r"[\w-]{11}", sid):
             raise ValueError("Video no válido")
         self.eng("stop")
         self.eng("mix", p=self.st.s["mix"])
@@ -754,7 +754,9 @@ class App:
         elif c == "rescan":
             self.apply_audio(True)
         elif c == "cal":
-            self.eng("cal", m=int(m["m"]), full=bool(m.get("full")), muestra=await asyncio.to_thread(self.muestra) if m.get("full") and not MOVIL else None)
+            mu = await asyncio.to_thread(self.muestra) if m.get("full") and not MOVIL else None
+            self.cast(dict(ev="calt", tc=calibrar.T_CANTO if mu else 0))
+            self.eng("cal", m=int(m["m"]), full=bool(m.get("full")), muestra=mu)
         elif c == "calx":
             self.eng("calx")
         elif c == "recdel" and m["f"] in os.listdir(REC):
@@ -777,14 +779,19 @@ class App:
         """Un pedazo bien cantado del último tema, para probar si el parlante se cuela en el micrófono."""
         try:
             for d in sorted((e.path for e in os.scandir(CACHE) if e.is_dir()), key=os.path.getmtime, reverse=True):
-                f, m = os.path.join(d, "a.f32"), os.path.join(d, f"melodia{an.VER}.npz")
-                if os.path.exists(f) and os.path.exists(m):
+                m = os.path.join(d, f"melodia{an.VER}.npz")
+                src = next((os.path.join(d, x) for x in os.listdir(d) if x.startswith("audio.") and not x.endswith((".part", ".ytdl"))), None)
+                if src and os.path.exists(m):
+                    f = os.path.join(CACHE, "prueba.tmp")
+                    yt.decode(src, f, None)
                     v = np.load(m)["vocal"].clip(0, 1)
                     n = int(7 / an.DT)
                     a = int(np.convolve(v, np.ones(n), "valid").argmax()) if len(v) > n else 0
                     x = self.st.s["mix"]
-                    g = an.loudness_gain(np.memmap(f, np.float32, "r").reshape(-1, 2))
-                    return dict(f=f, t=a * an.DT, vol=float(x["song"] * x["master"] * g))
+                    y = np.fromfile(f, np.float32).reshape(-1, 2)
+                    g = an.loudness_gain(y)
+                    y[int(a * an.DT * 48000):][:48000 * 8].tofile(f)
+                    return dict(f=f, t=0, vol=float(x["song"] * x["master"] * g))
         except Exception:
             traceback.print_exc()
 

@@ -121,7 +121,7 @@ async def main():
                 di("segunda vez lista en", await hasta("view==='sing'", 90))
                 await js("quit();1")
                 await asyncio.sleep(.5)
-            for t in ("ranking", "grabaciones", "perfiles", "ajustes"):
+            for t in ("carpetas", "ranking", "grabaciones", "perfiles", "ajustes"):
                 await js(f"document.querySelector('[data-t={t}]').click();1")
                 await asyncio.sleep(.9)
                 await foto(t)
@@ -131,6 +131,16 @@ async def main():
                 await asyncio.sleep(.3)
                 await foto("aj_" + t)
             await js("while(atras());1")
+            di("asistente:", await js("api('ayuda',{q:'poné nivel fácil',p:S.players[0]||''}).then(a=>a.t)"))
+            await js("chat(true);1")
+            await asyncio.sleep(.6)
+            await foto("asistente")
+            await js("chat(false);start({id:'ej_escalera',title:'Escalera',artist:'Calentar motores'});1")
+            di("ejercicio listo en", await hasta("view==='sing'", 60))
+            await asyncio.sleep(5)
+            await foto("ejercicio")
+            await js("quit();1")
+            await asyncio.sleep(.5)
             di("calibración:", await js("new Promise(r=>{const o=H.cal;H.cal=m=>{H.cal=o;r(JSON.stringify([m.ok,m.msg,m.nota,m.avisos]))};send({c:'cal',m:0,full:true});setTimeout(()=>r('NO RESPONDE'),25000)})"))
             if YT:
                 q = os.environ.get("TEMA", "soda stereo de musica ligera")

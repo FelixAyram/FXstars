@@ -80,7 +80,7 @@ def consejos(r, v, notas=()):
         c.append(("🚀", f"Cantás un poquito por arriba de la nota ({s} centésimas). Aflojá la garganta y bajá la fuerza: no hace falta empujar."))
     if t is not None and t > 45:
         c.append(("🌊", "La voz se te mueve mucho en cada nota. Practicá «Notas largas» en Calentar motores: aire parejo, como soplando una vela sin apagarla."))
-    elif t is not None and t < 25 and r["acc"] > 55:
+    elif t is not None and t < 25 and r["acc"] > 55 and r["score"] > 4000:
         c.append(("🗿", "Sostenés las notas muy firmes. Eso es lo más difícil de aprender y ya lo tenés."))
     k = tono_ideal(notas, v)
     if k:
@@ -91,5 +91,6 @@ def consejos(r, v, notas=()):
     if g[1] > .35 * max(1, sum(g)) and r["sang"] > 60:
         c.append(("👂", "Muchas notas quedaron lejos. Subí un poco la voz original del cantante en Controles y copiala; después la bajás."))
     if not c:
-        c.append(("🏆", "No encontré nada para corregirte. Subí el nivel de dificultad."))
+        c.append(("🏆", "No encontré nada para corregirte. Subí el nivel de dificultad.") if r["score"] > 7500 else
+                 ("🎯", "Vas por buen camino: ahora lo que más suma es cantar el tema entero y sostener las notas largas hasta el final."))
     return [dict(i=a, t=b) for a, b in c[:4]]

@@ -153,7 +153,7 @@ def responder(q, st, pid, song=None):
     if re.search(r"mejorar|consejo|desafin|afinar mejor|por que.*(mal|bajo|poco)", t) and stats()["ultima"]:
         return R("Por lo último que cantaste:\n" + "\n".join(f"{c['i']} {c['t']}" for c in voz.consejos(stats()["ultima"], stats()["voz"])), [("Calentar motores", "calentar")])
     if re.search(r"mism[oa] mic|(un|1) (solo )?mic|entre (varios|dos|tres)|cantar con mi|cantamos", t):
-        return R(*next((r, b) for ks, r, b in _F if "turno" in r.lower() and "varios" in ks))
+        return R(*next((r, b) for ks, r, b in _F if "un solo micrófono" in r))
     if song and re.search(r"(esta|la) cancion|que (tema|estoy cantando)|que suena", t):
         return R(f"Está cargada «{song['title']}» de {song['artist']}. Notas y letra: {song['src']}.")
     s_, f = ficha(q)

@@ -4,7 +4,7 @@
 
 Karaoke para Windows y Android con cualquier canción de YouTube: letra sincronizada, video de fondo y puntaje según tu afinación. En la PC, con dos micrófonos.
 
-![Dos personas cantando a la vez, con las notas y la letra](fotos/cantando.jpg)
+![El pentagrama con las notas, tu voz y la letra](fotos/cantando.jpg)
 
 ## Descargar
 
@@ -36,26 +36,33 @@ Un solo APK para todos los celulares y tablets con Android 7 o más nuevo. Abril
 | ![Puntajes de los dos cantantes](fotos/resultados.jpg) | ![Panel con volumen, autotune, reverb y efectos](fotos/controles.jpg) |
 | **Ajustes del micrófono** | **Perfiles** |
 | ![Calibración, efectos y tono](fotos/ajustes.jpg) | ![Perfiles con nivel, color e ícono](fotos/perfiles.jpg) |
-| **Tus grabaciones** | **Inicio** |
-| ![Lista de grabaciones para escuchar o borrar](fotos/grabaciones.jpg) | ![Buscador y canciones recientes](fotos/inicio.jpg) |
+| **Carpetas** | **Inicio** |
+| ![Temas por género y carpetas propias](fotos/carpetas.jpg) | ![Buscador y canciones recientes](fotos/inicio.jpg) |
 
 ## Cómo se usa
 
-1. Tocá **Calibrar ahora**. En 17 segundos ajusta el micrófono, el eco y el retardo para tu voz.
-2. Escribí un tema y hacé clic. En unos segundos suena con la letra.
-3. Para cantar de a dos, encendé el segundo micrófono abajo. Un celular con WO Mic sirve.
+1. Tocá **Calibrar ahora**. En menos de medio minuto ajusta el micrófono, el eco y el retardo, y comprueba que el cantante que sale por tus parlantes no sume puntos por vos.
+2. Elegí el nivel: Calentar motores, Fácil, Normal, Difícil o Experto. Cada uno tiene un puntaje para aprobar.
+3. Escribí un tema y hacé clic, o elegí uno de **Carpetas**. En unos segundos suena con la letra.
+4. ¿Son varios? Con **Turnos** se pasan un solo micrófono y la letra se reparte. En la PC también pueden usar dos micrófonos; un celular con WO Mic sirve.
 
-Mientras cantás: `Esc` pausa, `C` controles, `F` pantalla completa.
+En el pentagrama, cada figura es una sílaba con el nombre de su nota: **verde** si llegaste, **naranja** si estuviste cerca, **rojo** si quedaste lejos. Las doradas valen doble y las rayadas son notas de las que la app no está segura: casi no cuentan.
+
+¿Dudas? **Miqui**, el micrófono de la esquina, responde sobre la app, tus puntajes y tu voz, y cambia ajustes si se lo pedís.
+
+Mientras cantás: `Esc` pausa, `S` salta la parte sin letra, `C` controles, `F` pantalla completa.
 
 ## Qué hace
 
 - **Letra** de unas 10 fuentes a la vez, palabra por palabra cuando existe: Better Lyrics, YouLy+, LRC.RED, QQ Music, YouTube Music, LRCLIB, Unison, NetEase, KuGou y subtítulos de YouTube.
 - **Notas** de partituras UltraStar públicas si las hay. Si no, las mide de la voz del cantante en la grabación, y ahí puede haber errores.
 - **Micrófono**: anti-eco para usar parlantes, reducción de ruido, ecualizador, compresor, autotune, reverb y más.
-- **Puntaje**, niveles, perfiles con estadísticas, ranking y grabación de tu actuación con la voz mezclada.
+- **Puntaje** por cercanía a cada nota, con cinco niveles, perfiles con estadísticas por canción, ranking y grabación de tu actuación.
+- **Análisis de tu voz:** tipo aproximado, notas donde mejor afinás, consejos y temas que te quedan cómodos.
+- **Carpetas** por género y ocasión, tus propias carpetas, duetos y ejercicios para calentar la voz.
 - **Títulos desordenados:** reconoce artista y tema con el catálogo de Deezer, así encuentra la letra aunque el video esté mal nombrado.
-- **Saltos** de partes sin música con los datos de SponsorBlock.
-- Sin inteligencia artificial y sin usar la placa de video para el audio: todo es procesamiento de señal.
+- **Saltos** de las partes sin letra, y de avisos con los datos de SponsorBlock. El puntaje aparece apenas termina la letra.
+- Sin inteligencia artificial y sin usar la placa de video para el audio: todo es procesamiento de señal. El asistente tampoco es una IA generativa: trabaja con el manual y tus datos, sin internet.
 
 ## Si algo falla
 

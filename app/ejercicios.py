@@ -7,7 +7,7 @@ FS = 48000
 # nombre, descripción, sílabas, notas de cada vuelta (semitonos desde la base), segundos por nota
 LISTA = {
     "ej_zumbido": ("Zumbido", "Notas largas con la boca cerrada: «mmm». Despierta la voz sin forzarla.", ["Mmm"], [0, 2, 4, 2, 0], 1.6),
-    "ej_escalera": ("Escalera", "Cinco notas que suben y bajan. Cada vuelta arranca un poquito más arriba.", ["Do", "Re", "Mi", "Fa", "Sol", "Fa", "Mi", "Re", "Do"], [0, 2, 4, 5, 7, 5, 4, 2, 0], .62),
+    "ej_escalera": ("Escalera", "Cinco notas que suben y bajan. Cada vuelta arranca un poquito más arriba.", ["Ma", "me", "mi", "mo", "mu", "mo", "mi", "me", "ma"], [0, 2, 4, 5, 7, 5, 4, 2, 0], .62),
     "ej_largas": ("Notas largas", "Sostené cada nota pareja, sin que tiemble.", ["Aaa"], [0, 4, 7, 4], 3.0),
     "ej_saltos": ("Saltos", "De la nota base a otra más lejos, y volver. Afina el oído.", ["Na"], [0, 4, 0, 5, 0, 7, 0], .85),
     "ej_trabalenguas": ("Boca suelta", "Rapidito y claro: suelta la lengua y los labios.", ["Bri", "ri", "bro", "ro", "bri", "ri", "bro"], [0, 2, 4, 2, 4, 2, 0], .36)}

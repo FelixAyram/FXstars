@@ -1,7 +1,7 @@
 """Temas conocidos para proponer, por género, tipo de voz y dificultad. Cada uno se busca en YouTube al tocarlo.
 Formato: artista | tema | carpetas | voz (g grave, m media, a aguda) | dificultad 1 a 3."""
-GENEROS = dict(calentar=("🔥", "Para arrancar"), nacional=("🇦🇷", "Rock nacional"), pop=("🫧", "Pop en español"), balada=("💔", "Para llorar"), duetos=("👯", "Duetos"),
-               cumbia=("🪇", "Cumbia y cuarteto"), latino=("🌴", "Latino y reggaetón"), rock=("🎸", "Rock en inglés"), popen=("🌟", "Pop en inglés"), disney=("🏰", "Disney y películas"),
+GENEROS = dict(calentar=("🔥", "Para arrancar"), nacional=("🎸", "Rock nacional"), pop=("🫧", "Pop en español"), balada=("💔", "Para llorar"), duetos=("👯", "Duetos"),
+               cumbia=("🪇", "Cumbia y cuarteto"), latino=("🌴", "Latino y reggaetón"), rock=("🤘", "Rock en inglés"), popen=("🌟", "Pop en inglés"), disney=("🏰", "Disney y películas"),
                ochenta=("📼", "80 y 90"), folclore=("🧉", "Folclore y tango"), gritar=("🌋", "Para gritar"))
 _T = """
 Vicentico|Los caminos de la vida|calentar cumbia|g|1
