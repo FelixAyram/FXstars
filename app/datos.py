@@ -9,7 +9,14 @@ import sys
 import threading
 import time
 
-from . import MOVIL, movil
+from . import MOVIL, movil, voz
+from .juego import LEVELS
+
+_N = dict(calentar=("🔥", "Calentar motores", "Para principiantes: con acercarte alcanza"), facil=("🙂", "Fácil", "Perdona, pero no regala"), normal=("🎤", "Normal", "Hay que afinar"),
+          dificil=("🌶️", "Difícil", "Casi sin margen"), experto=("💀", "Experto", "Solo notas clavadas"))
+NIVELES = {k: dict(icono=a, nombre=b, texto=c, pasa=LEVELS[k][3]) for k, (a, b, c) in _N.items()}
+XP = dict(calentar=.6, facil=.8, normal=1, dificil=1.3, experto=1.6)
+PUNTAJE = 2                                 # versión de las reglas: los récords no se mezclan con los de reglas viejas
 
 COLORS = ["#ffb020", "#26c6f9", "#ff5d73", "#5be38b", "#c79bff", "#ff8a3d", "#f4f1de", "#38e0c8"]
 MIC = {"dev": None, "chan": 0}
@@ -22,7 +29,8 @@ def base_settings():
                 mode="auriculares", exclusive=False, margin=384, rt=[0, 0], voice=[{}, {}],
                 mix=dict(song=.8, master=.9, vocal=.15, rev_size=.5, rev_damp=.35, del_time=.28, del_fb=.3),
                 offs=[0, 0], level="normal", duet="duelo", quality=720, dim=.3, bleed=True, folders=[],
-                favs=[], usdb_user="", usdb_pw="", yt="", auto=True, cache_gb=4, record=True, first=True, spkvoz=False, skip=True, calib=[None, None])
+                favs=[], usdb_user="", usdb_pw="", yt="", auto=True, cache_gb=4, record=True, first=True, spkvoz=False, skip=True, calib=[None, None],
+                turnos=False, grupo=[], saltar=False, corte=True, fx=.7, margen=[-9, -9], carpetas=[])
 
 
 class Store:
@@ -49,6 +57,9 @@ class Store:
             profile text, score int, acc int, level text, mode text, src text, extra text);
           create index if not exists i1 on plays(song); create index if not exists i2 on plays(profile);
           create table if not exists offs(song text primary key, ms real, lyr text);""")
+        if "v" not in [r[1] for r in self.db.execute("pragma table_info(plays)")]:
+            self.db.execute("alter table plays add column v integer default 1")
+            self.db.commit()
 
     def save(self):
         with self.lock:
@@ -84,6 +95,8 @@ class Store:
             return
         s["profiles"] = [p for p in s["profiles"] if p["id"] != pid]
         s["players"] = [None if x == pid else x for x in s["players"]]
+        s["grupo"] = [x for x in s["grupo"] if x != pid]
+        s["turnos"] = s["turnos"] and len(s["grupo"]) > 1
         if not s["players"][0]:                   # el primer micrófono siempre canta con un perfil
             s["players"][0] = next((p["id"] for p in s["profiles"] if p["id"] != s["players"][1]), None)
         self.save()
@@ -97,36 +110,77 @@ class Store:
             return r
 
     def add_play(self, song, pid, res, level, mode, src):
-        best = self._q("select max(score) m from plays where song=? and profile=?", (song["id"], pid))[0]["m"]
-        self._q("insert into plays(t,song,title,artist,thumb,profile,score,acc,level,mode,src,extra) values(?,?,?,?,?,?,?,?,?,?,?,?)",
-                (time.time(), song["id"], song["title"], song["artist"], song.get("thumb"), pid, res["score"], res["acc"], level, mode, src, json.dumps(res)))
+        best = self._q("select max(score) m from plays where song=? and profile=? and v=?", (song["id"], pid, PUNTAJE))[0]["m"]
+        self._q("insert into plays(t,song,title,artist,thumb,profile,score,acc,level,mode,src,extra,v) values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (time.time(), song["id"], song["title"], song["artist"], song.get("thumb"), pid, res["score"], res["acc"], level, mode, src, json.dumps(res), PUNTAJE))
         p = self.profile(pid)
-        gain = res["score"] // 20 + (50 if best is None else 0) + (100 if best is not None and res["score"] > best else 0)
+        gain = int(res["score"] // 20 * XP.get(level, 1)) + (50 if best is None else 0) + (100 if best is not None and res["score"] > best else 0)
         if p:
             p["xp"] = p.get("xp", 0) + gain
-            if res.get("hi") and res["acc"] > 30:
-                p["hi"] = max(p.get("hi", 0), min(res["hi"], 86))
-                p["lo"] = min(p.get("lo", 200), res["lo"])
             self.save()
         return dict(record=best is None or res["score"] > best, prev=best, xp=gain)
 
+    def carpeta(self, m):
+        """Carpetas de canciones de la persona: crear, renombrar, borrar, agregar y quitar temas."""
+        cs, a = self.s["carpetas"], m.get("a")
+        c = next((x for x in cs if x["id"] == m.get("id")), None)
+        if a == "nueva":
+            c = dict(id=f"c{int(time.time() * 1000)}", name="Carpeta nueva", icon="📁", songs=[])
+            cs.append(c)
+        if not c:
+            return None
+        if m.get("name"):
+            c["name"] = " ".join(str(m["name"]).split())[:32] or c["name"]
+        if m.get("icon"):
+            c["icon"] = str(m["icon"])[:16]
+        if a == "borrar":
+            cs.remove(c)
+        v = m.get("v")
+        if v:
+            v = {k: v.get(k) for k in ("id", "title", "artist", "song", "thumb", "dur", "channel")}
+            c["songs"] = [x for x in c["songs"] if x["id"] != v["id"]]
+            if a != "quitar":
+                c["songs"].insert(0, v)
+        self.save()
+        return c
+
     def ranking(self, song=None):
         w, a = ("where song=?", (song,)) if song else ("", ())
-        return self._q(f"select profile, title, artist, thumb, song, max(score) score, acc, level, t from plays {w} group by profile, song order by score desc limit 60", a)
+        return self._q(f"select profile, title, artist, thumb, song, max(score) score, acc, level, t, v from plays {w} group by profile, song, v order by v desc, score desc limit 80", a)
 
     def recent(self):
         return self._q("select song id, title, artist, thumb, max(t) t, max(score) best, count(*) n from plays group by song order by t desc limit 24")
 
     def stats(self, pid):
-        r = self._q("select count(*) n, coalesce(max(score),0) best, coalesce(avg(score),0) avg, coalesce(avg(acc),0) acc, count(distinct song) songs from plays where profile=?", (pid,))[0]
-        r["last"] = self._q("select title, artist, thumb, song, score, acc, t from plays where profile=? order by t desc limit 12", (pid,))
-        r["top"] = self._q("select title, artist, thumb, song, max(score) score from plays where profile=? group by song order by score desc limit 6", (pid,))
-        r["artist"] = next((x["artist"] for x in self._q("select artist, count(*) n from plays where profile=? and artist<>'' group by artist order by n desc, max(t) desc limit 1", (pid,))), None)
-        r["records"] = self._q("""select count(*) n from (select song, max(score) m from plays where profile=? group by song) a
-            where m > 0 and m >= (select max(score) from plays b where b.song=a.song)""", (pid,))[0]["n"]
-        ex = [json.loads(x["extra"] or "{}") for x in self._q("select extra from plays where profile=?", (pid,))]
+        """Todo lo de una persona. Los récords cuentan solo con las reglas de puntaje actuales."""
+        ps = self._q("select title, artist, thumb, song, score, acc, level, t, v, extra from plays where profile=? order by t desc", (pid,))
+        for p in ps:
+            p["extra"] = json.loads(p["extra"] or "{}")
+        ya = [p for p in ps if p["v"] == PUNTAJE]
+        r = dict(n=len(ps), songs=len({p["song"] for p in ps}), best=max([p["score"] for p in ya], default=0),
+                 avg=sum(p["score"] for p in ya) / len(ya) if ya else 0, acc=sum(p["acc"] for p in ya) / len(ya) if ya else 0, viejas=len(ps) - len(ya))
+        can = {}
+        for p in ps:
+            x, e = can.setdefault(p["song"], dict(song=p["song"], title=p["title"], artist=p["artist"], thumb=p["thumb"], n=0, best=0, acc=0, racha=0, t=p["t"], notas=[0] * 5)), p["extra"]
+            x["n"] += 1
+            if p["v"] == PUNTAJE:
+                x["best"], x["acc"], x["racha"] = max(x["best"], p["score"]), max(x["acc"], p["acc"]), max(x["racha"], e.get("racha", 0))
+                x["notas"] = [a + b for a, b in zip(x["notas"], e.get("notas") or [0] * 5)]
+        r["canciones"] = list(can.values())
+        ar = {}
+        for p in ps:
+            if p["artist"]:
+                ar[p["artist"]] = ar.get(p["artist"], 0) + 1
+        r["artist"] = max(ar, key=ar.get) if ar else None
+        r["records"] = self._q("""select count(*) n from (select song, max(score) m from plays where profile=? and v=? group by song) a
+            where m > 0 and m >= (select max(score) from plays b where b.song=a.song and b.v=?)""", (pid, PUNTAJE, PUNTAJE))[0]["n"]
+        ex = [p["extra"] for p in ya]
         r["perfect"], r["gold"] = (sum(x.get(k) or 0 for x in ex) for k in ("perfect", "gold"))
-        r["combo"] = max([x.get("combo") or 0 for x in ex], default=0)
+        r["combo"], r["racha"] = (max([x.get(k) or 0 for x in ex], default=0) for k in ("combo", "racha"))
+        r["notas"] = [sum((x.get("notas") or [0] * 5)[i] for x in ex) for i in range(5)]
+        r["niveles"] = {k: dict(n=sum(p["level"] == k for p in ya), ok=sum(p["level"] == k and bool(p["extra"].get("ok")) for p in ya)) for k in NIVELES}
+        r["voz"] = voz.analizar(voz.sumar(x.get("hist") for x in ex[:40]))
+        r["ultima"] = ex[0] if ex else None
         return r
 
     def offset(self, song, ms=None, lyr=None):

@@ -18,10 +18,10 @@ import numpy as np
 from aiohttp import WSMsgType, web
 
 from . import actualizar, analysis as an
-from . import cancion, cuenta, engine, letras, textos, ultrastar
+from . import ayuda, cancion, catalogo, cuenta, ejercicios, engine, letras, textos, ultrastar, voz
 from . import youtube as yt
 from . import EMPAQUETADO, HERE, MOVIL, VERSION, movil
-from .datos import COLORS, Store, seal, unseal
+from .datos import COLORS, NIVELES, Store, seal, unseal
 from .juego import Game
 
 DATA = os.path.join(HERE, "datos")
@@ -105,13 +105,18 @@ class App:
             g = self.game
             if g and m["play"]:
                 out["tr"] = [r for r in (g.frame(f) for f in m["fr"]) if r]
-                ln = []
-                for p in g.p:
-                    if p:
-                        ln += p.lines_done((p.last or 0))
+                ln = [e for p in g.p for e in p.lines_done(g.t)]
+                nt = [e for p in g.p for e in p.notes_done(g.t)]
                 if ln:
                     out["ln"] = ln
-                out["sc"] = [p.score() if p else None for p in g.p]
+                if nt:
+                    out["nt"] = nt
+                out["sc"] = [p.score() for p in g.p]
+                fin = self.song and self.song.get("fin")     # terminó la letra: el puntaje ya, la música sigue de fondo
+                if fin and self.st.s["corte"] and g.t > fin and self.pos > fin and not m.get("end"):
+                    self.cast(out)
+                    asyncio.ensure_future(self.finish())
+                    return
             if m.get("err"):
                 print("MOTOR:", m["err"], flush=True)
             self.cast(out)
@@ -142,7 +147,8 @@ class App:
                     s["voice"][i] = {**s["voice"][i], **m["p"]}
                     if not MOVIL:
                         s["mode"] = m["modo"]
-                    s["calib"][i] = dict(nota=m["nota"], t=int(time.time()), snr=round(m["med"]["snr"]), lo=m["med"]["grave"], hi=m["med"]["aguda"])
+                    s["margen"][i] = m["med"].get("margen", -9)
+                    s["calib"][i] = dict(fuga=m["med"].get("fuga"), nota=m["nota"], t=int(time.time()), snr=round(m["med"]["snr"]), lo=m["med"]["grave"], hi=m["med"]["aguda"])
                     self.apply_voice()
                 self.st.save()
                 self.cast(dict(ev="settings", s=self.pub()))
@@ -224,7 +230,10 @@ class App:
         if not loc and not re.fullmatch(r"[\w-]{11}", sid):
             raise ValueError("Video no válido")
         self.eng("stop")
+        self.eng("mix", p=self.st.s["mix"])
         self.game = None
+        if sid in ejercicios.LISTA:
+            return await self.ejercicio(sid)
         d = os.path.join(CACHE, sid)
         os.makedirs(d, exist_ok=True)
         os.utime(d)
@@ -359,6 +368,26 @@ class App:
         self.prune(sid)
         del vtask
 
+    async def ejercicio(self, sid):
+        """Calentar motores: arma el audio en la PC, a la altura de la voz de quien canta."""
+        self.step("audio", "Afinando el piano…")
+        d = os.path.join(CACHE, sid)
+        os.makedirs(d, exist_ok=True)
+        v = (self.st.stats(self.jugadores()[0]["pid"]) if self.jugadores()[0]["pid"] else {}).get("voz")
+        base = max(43, min(64, v["med"] - 3)) if v else 53
+        nom, lines, dur = await self.loop.run_in_executor(self.pool, ejercicios.armar, sid, base, d)
+        a, b = os.path.join(d, "a.f32"), os.path.join(d, "i.f32")
+        self.song = dict(id=sid, title=nom, artist="Calentar motores", thumb=None, dur=dur, local=True, cuts=[], ktask=None, key=(base % 12, 0), mono=False, lyrics=[], log={}, charts=[], ms=0,
+                         a48=a, ins=b, gain=1.0, lines=lines, src="Ejercicio", sel=None, auto=False, auto_off=0, nopitch=False)
+        self.key = 0
+        self.cast(dict(ev="song", song=dict(id=sid, title=nom, artist="Calentar motores", thumb=None)))
+        self.build()
+        w = self.wait("loaded")
+        self.eng("load", orig=a, inst=b, gain=1.0)
+        await asyncio.wait_for(w, 10)
+        self.apply_voice()
+        self.cast(self.song_msg())
+
     @staticmethod
     def guardado(d):
         """Datos de una canción cuyo audio ya está en la PC."""
@@ -465,32 +494,43 @@ class App:
         s["nopitch"] = not any(n.get("p") is not None for l in s["lines"] for n in l["notes"])
         self.build()
 
+    def jugadores(self):
+        """Quién canta: [dict(pid, mic, who)]. who = parte que le toca (0 = todo el tema)."""
+        c = self.st.s
+        on = [i for i in (0, 1) if c["mics"][i]["on"]] or [0]
+        g = [p for p in c["grupo"] if self.st.profile(p)]
+        if c["turnos"] and len(g) > 1:
+            return [dict(pid=p, mic=on[0], who=k + 1) for k, p in enumerate(g)]
+        parte = len(on) > 1 and c["duet"] == "dueto"
+        return [dict(pid=c["players"][i], mic=i, who=i + 1 if parte else 0) for i in on]
+
     def build(self):
         s, c = self.song, self.st.s
-        two = bool(c["mics"][0]["on"] and c["mics"][1]["on"])
+        jug = self.jugadores()
         lines = [l for l in cancion.shift(s["lines"], s["ms"] / 1000) if l["e"] > .1 and l["s"] < s["dur"]]
-        lines = cancion.split_duet(lines, "dueto" if two and c["duet"] == "dueto" else "duelo")
+        s["partes"] = len({l["who"] for l in lines} & {1, 2}) == 2
+        lines = cancion.split_duet(lines, len(jug) if jug[-1]["who"] else 1)
+        s["fin"] = max((l["e"] for l in lines), default=0) + 1.4 if lines else 0
         k = self.key
         if k:
-            lines = [dict(l, notes=[dict(n, p=n["p"] + k, **({"a": n["a"] + k} if n.get("a") is not None else {}), **({"f": [[a, b, p + k] for a, b, p in n["f"]]} if n.get("f") else {})) if n.get("p") is not None else n for n in l["notes"]]) for l in lines]
+            lines = [dict(l, notes=[dict(n, p=n["p"] + k) if n.get("p") is not None else n for n in l["notes"]]) for l in lines]
         s["final"] = lines
-        self.game = Game(lines, [m["on"] for m in c["mics"]], c["level"], s["auto"], [self.voice(i)["gate_db"] for i in (0, 1)], c["bleed"])
+        self.game = Game(lines, jug, c["level"], s["auto"], [self.voice(i)["gate_db"] for i in (0, 1)], c["bleed"], c["margen"] if c["mode"] == "parlantes" else (-9, -9))
         n = int(s["dur"] * 100) + 2
         ts = []
         for i in (0, 1):
             t = np.full(n, -1.0)
             for l in lines:
-                if l["who"] in (0, i + 1):
+                if l["who"] in {0} | {j["who"] for j in jug if j["mic"] == i}:
                     for x in l["notes"]:
                         if x.get("p") is not None and x["t"] in "ng":
-                            for a, b, p in x.get("f") or [(x["s"], x["e"], x["p"])]:      # el autotune sigue la melodía fina
-                                t[max(0, int(a * 100) - 4):int(b * 100) + 5] = p
+                            t[max(0, int(x["s"] * 100) - 4):int(x["e"] * 100) + 5] = x["p"]
             ts.append(t)
         self.eng("targets", t=ts)
 
     def song_msg(self):
         s = self.song
-        return dict(ev="ready", song={k: s[k] for k in ("id", "title", "artist", "thumb", "dur", "src", "sel", "auto", "ms", "mono", "nopitch", "cuts")},
+        return dict(ev="ready", song={k: s[k] for k in ("id", "title", "artist", "thumb", "dur", "src", "sel", "auto", "ms", "mono", "nopitch", "cuts", "partes")}, jug=self.jugadores(), pasa=self.game.p[0].pasa,
                     auto_off=s.get("auto_off", 0), key=self.key, songkey=s["key"], log=s["log"], lines=s["final"],
                     options=[dict(id=c["id"], name=c["name"], sync="notas") for c in s["charts"]] +
                             [dict(id=c["id"], name=c["name"], sync=c["sync"], n=len(c["lines"])) for c in s["lyrics"]],
@@ -518,19 +558,24 @@ class App:
         if not g or not s:
             return
         self.game = None
-        self.eng("pause")
         res = []
         c = self.st.s
-        for i, p in enumerate(g.p):
-            if not p:
-                res.append(None)
-                continue
-            for e in p.lines_done(1e9):
-                del e
+        if self.pos < s["dur"] - 3:                  # sigue de fondo, más baja y con el cantante
+            self.eng("mix", p={**c["mix"], "song": c["mix"]["song"] * .5, "vocal": max(.7, c["mix"]["vocal"])})
+        else:
+            self.eng("pause")
+        modo = "turnos" if c["turnos"] and len(g.p) > 1 else c["duet"] if len(g.p) > 1 else "solo"
+        for p in g.p:
+            p.lines_done(1e9)
             r = p.result()
-            pid = c["players"][i]
-            if pid and self.st.profile(pid) and r["score"] > 0:
-                r.update(self.st.add_play(s, pid, r, c["level"], c["duet"] if g.p[1] and g.p[0] else "solo", s["src"]))
+            r["pid"], r["mic"] = p.pid, p.mic
+            if p.pid and self.st.profile(p.pid) and r["score"] > 0:
+                r.update(self.st.add_play(s, p.pid, r, c["level"], modo, s["src"]))
+            v = self.st.stats(p.pid)["voz"] if p.pid and self.st.profile(p.pid) else None
+            r["voz"] = v or voz.analizar(r["hist"])
+            r["consejos"] = voz.consejos(r, r["voz"], [(n[0], n[1], n[2]) for n in p.notes if n[2] is not None and not n[6]])
+            ya = [x["title"] for x in self.st.stats(p.pid)["canciones"]] if p.pid else []
+            r["temas"] = catalogo.para(r["voz"]["voces"], ya + [s["title"]], 4, int(time.time() // 86400) + len(ya)) if r["voz"] else []
             res.append(r)
         path = None
         if c["record"]:
@@ -545,7 +590,7 @@ class App:
                 self.recpath = path if r["ok"] else None
             except asyncio.TimeoutError:
                 self.recpath = None
-        self.cast(dict(ev="result", res=res, song={k: s[k] for k in ("id", "title", "artist", "thumb", "src", "auto")},
+        self.cast(dict(ev="result", res=res, song={k: s[k] for k in ("id", "title", "artist", "thumb", "src", "auto")}, nivel=c["level"],
                        rank=self.st.ranking(s["id"])[:6], rec=os.path.basename(path) if self.recpath and path else None,
                        recurl=f"/grabacion?k={self.token}&t={int(time.time())}" if self.recpath else None, settings=self.pub()))
 
@@ -589,10 +634,9 @@ class App:
         self.build()
         if old:
             for a, b in zip(old.p, self.game.p):
-                if a and b:
-                    b.pts, b.bonus, b.combo, b.best, b.gold, b.perfect = a.pts, a.bonus, a.combo, a.best, a.gold, a.perfect
-                    b.near, b.voiced, b.tot, b.cents, b.lo, b.hi = a.near, a.voiced, a.tot, a.cents, a.lo, a.hi
-                    b.li = next((i for i, l in enumerate(b.lines) if l["e"] > self.pos), len(b.lines))
+                if a.pid == b.pid:
+                    b.reset(self.pos)
+                    b.copiar(a)
         self.cast(self.song_msg())
 
     # ---- mensajes de la interfaz -------------------------------------------
@@ -604,6 +648,8 @@ class App:
         s["usdb_state"] = self.ix.usdb_state
         s["defaults"] = engine.DEFAULTS
         s["movil"] = MOVIL
+        s["niveles"] = NIVELES
+        s["generos"] = {k: dict(icon=a, name=b, n=sum(k in t["g"] for t in catalogo.TEMAS)) for k, (a, b) in catalogo.GENEROS.items()}
         s["version"] = VERSION
         s["actualiza"] = MOVIL or EMPAQUETADO
         s["colors"] = COLORS
@@ -650,11 +696,12 @@ class App:
         elif c == "seek":
             self.eng("seek", t=float(m["t"]))
             if self.game:
+                self.game.t = float(m["t"])
                 for p in self.game.p:
-                    if p:
-                        p.k = 0
-                        p.last = None
-                        p.li = next((i for i, l in enumerate(p.lines) if l["e"] > m["t"]), len(p.lines))
+                    p.k = 0
+                    p.last = None
+                    p.li = next((i for i, l in enumerate(p.lines) if l["e"] > m["t"]), len(p.lines))
+                    p.kn = next((i for i, n in enumerate(p.notes) if n[1] > m["t"]), len(p.notes))
         elif c == "finish":
             await self.finish()
         elif c == "lyric" and self.song:
@@ -676,7 +723,7 @@ class App:
         elif c == "set":
             old = json.dumps([s["out"], s["mics"], s["margin"], s["exclusive"]])
             for k, v in m["s"].items():
-                if k in s and k not in ("usdb_pw", "yt", "profiles"):
+                if k in s and k not in ("usdb_pw", "yt", "profiles", "carpetas"):
                     s[k] = v
             self.st.save()
             if json.dumps([s["out"], s["mics"], s["margin"], s["exclusive"]]) != old:
@@ -687,7 +734,7 @@ class App:
                 self.eng("rt", ms=s["rt"])
                 for i in (0, 1):
                     self.eng("offs", m=i, ms=s["offs"][i])
-            if self.song and {"level", "duet", "mics", "bleed"} & set(m["s"]):
+            if self.song and {"level", "duet", "mics", "bleed", "turnos", "grupo", "players"} & set(m["s"]):
                 self.rebuild() if self.game else self.build()
             if "folders" in m["s"]:
                 await asyncio.to_thread(self.ix.scan_local)
@@ -695,6 +742,9 @@ class App:
         elif c in ("perfil", "perfilx"):
             self.st.edit_profile(m) if c == "perfil" else self.st.del_profile(m["id"])
             self.cast(dict(ev="settings", s=self.pub()))
+        elif c == "carpeta":
+            x = self.st.carpeta(m)
+            self.cast(dict(ev="settings", s=self.pub(), carpeta=x and x["id"]))
         elif c == "yt":
             asyncio.ensure_future(self.iniciar_sesion())
         elif c == "ytx":
@@ -704,7 +754,7 @@ class App:
         elif c == "rescan":
             self.apply_audio(True)
         elif c == "cal":
-            self.eng("cal", m=int(m["m"]), full=bool(m.get("full")))
+            self.eng("cal", m=int(m["m"]), full=bool(m.get("full")), muestra=await asyncio.to_thread(self.muestra) if m.get("full") and not MOVIL else None)
         elif c == "calx":
             self.eng("calx")
         elif c == "recdel" and m["f"] in os.listdir(REC):
@@ -722,6 +772,21 @@ class App:
             self.st.save()
             await self.usdb()
             self.cast(dict(ev="settings", s=self.pub()))
+
+    def muestra(self):
+        """Un pedazo bien cantado del último tema, para probar si el parlante se cuela en el micrófono."""
+        try:
+            for d in sorted((e.path for e in os.scandir(CACHE) if e.is_dir()), key=os.path.getmtime, reverse=True):
+                f, m = os.path.join(d, "a.f32"), os.path.join(d, f"melodia{an.VER}.npz")
+                if os.path.exists(f) and os.path.exists(m):
+                    v = np.load(m)["vocal"].clip(0, 1)
+                    n = int(7 / an.DT)
+                    a = int(np.convolve(v, np.ones(n), "valid").argmax()) if len(v) > n else 0
+                    x = self.st.s["mix"]
+                    g = an.loudness_gain(np.memmap(f, np.float32, "r").reshape(-1, 2))
+                    return dict(f=f, t=a * an.DT, vol=float(x["song"] * x["master"] * g))
+        except Exception:
+            traceback.print_exc()
 
     def guardar_cuenta(self, txt):
         self.st.s["yt"] = seal(txt)
@@ -866,6 +931,24 @@ class App:
     async def r_stats(self, r):
         return web.json_response(self.st.stats(r.query["p"]))
 
+    async def r_temas(self, r):
+        """Una carpeta del catálogo (g) o los temas para la voz de un perfil (p)."""
+        if r.query.get("g"):
+            return web.json_response([t for t in catalogo.TEMAS if r.query["g"] in t["g"]])
+        st = self.st.stats(r.query.get("p") or "")
+        v = st["voz"]
+        return web.json_response(dict(voz=v, temas=catalogo.para(v["voces"] if v else "mga", [x["title"] for x in st["canciones"]], 12, int(time.time() // 86400))))
+
+    async def r_ejer(self, r):
+        return web.json_response([dict(id=k, title=v[0], texto=v[1]) for k, v in ejercicios.LISTA.items()])
+
+    async def r_ayuda(self, r):
+        a = ayuda.responder(r.query.get("q", "")[:300], self.st, r.query.get("p"), self.song)
+        x = a.pop("set", None)
+        if x:
+            await self.on_ws(dict(c="set", s=x))
+        return web.json_response(a)
+
     async def r_index(self, r):
         if MOVIL and r.query.get("k") != self.token:      # en el celular otras apps también ven este puerto
             raise web.HTTPForbidden()
@@ -894,7 +977,7 @@ class App:
         a.add_routes([web.get("/", self.r_index), web.get("/ws", self.r_ws), web.get("/api/search", self.r_search),
                       web.get("/api/resolve", self.r_resolve), web.get("/api/suggest", self.r_suggest), web.get("/api/rank", self.r_rank),
                       web.get("/api/recs", self.r_recs), web.get("/api/rec", self.r_recf),
-                      web.get("/api/stats", self.r_stats), web.get("/video/{id}", self.r_video), web.get("/cover/{id}", self.r_cover),
+                      web.get("/api/stats", self.r_stats), web.get("/api/temas", self.r_temas), web.get("/api/ejercicios", self.r_ejer), web.get("/api/ayuda", self.r_ayuda), web.get("/video/{id}", self.r_video), web.get("/cover/{id}", self.r_cover),
                       web.get("/grabacion", self.r_rec), web.static("/web", os.path.join(HERE, "web"))])
         rn = web.AppRunner(a, access_log=None)
         await rn.setup()
