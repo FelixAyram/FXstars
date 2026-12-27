@@ -65,7 +65,7 @@ async function search() {
   const q = $("#q").value.trim(); if (!q) { $("#results").dataset.q = ""; return home() } $("#sug").hidden = true; clearTimeout(sugT); const n = ++sq, r = $("#results"); r.dataset.q = q; $("#fil").hidden = false; r.replaceChildren(h("p", { c: "load" }, espera()));
   try {
     const d = await api("search", { q: q + FIL.mas(), ...FIL.pide() }); if (n !== sq) return; r.replaceChildren();
-    if (FIL.chart && !/^conectado/.test(S.usdb_state || "")) r.append(h("div", { c: "nota line" }, h("span", {}, "Estoy buscando en las partituras públicas y en tus carpetas. Con tu cuenta gratuita de USDB también miro las de esa página."), h("button", { onclick: () => { stab = "fue"; $("#tabs [data-t=ajustes]").click(); settings() } }, "Conectar USDB")));
+    if (!/^conectado/.test(S.usdb_state || "") && !(d.videos[0] && d.videos[0].chart && !FIL.chart)) r.append(h("div", { c: "nota line" }, h("span", {}, "USDB no está conectado: ahí están las letras mejor sincronizadas. Con tu cuenta gratuita la app busca primero ahí."), h("button", { onclick: () => { stab = "fue"; $("#tabs [data-t=ajustes]").click(); settings() } }, "Conectar USDB")));
     if (d.charts.length && FIL.tipo !== "vivo" && FIL.tipo !== "cover") r.append(h("h3", {}, "★ Con partitura UltraStar (formato USDB)", h("small", {}, "notas hechas a mano: el puntaje más preciso")), h("div", { c: "rows" }, d.charts.map(c => h("button", { onclick: () => startChart(c) }, h("b", {}, c.title), h("span", {}, c.artist), h("em", {}, c.src === "local" ? "Tu carpeta" : "★ Cantar")))));
     if (!d.videos.length) r.append(h("h3", {}, "YouTube"), h("p", { c: "load" }, "Sin resultados. Probá con «artista + tema».")); else masVideos(n, q, r, d);
     if (d.videos[0]) send({ c: "prefetch", id: d.videos[0].id });
@@ -255,10 +255,21 @@ const sueno = t => { if (MOV || !S) return; [0, 1].forEach(i => {
 function meters() {
   [0, 1].forEach(i => { const l = lv[i], w = l[0] > .001 ? clamp((20 * Math.log10(l[0]) + 60) / 60, 0, 1) * 100 : 0; for (const e of $$(`.mic[data-i="${i}"] .vu i,.vu[data-i="${i}"] i`)) { e.style.width = (S && S.mics[i].on ? w : 0) + "%"; e.className = l[0] > .97 ? "clip" : "" } const t = $(`.tuner[data-i="${i}"]`); if (t) { t.firstChild.textContent = l[2] ? nn(l[2]) : "–"; t.querySelector("i").style.left = 50 + (l[2] ? (l[2] - Math.round(l[2])) * 100 : 0) + "%" } });
 }
-function syncV(hard) { const v = $("#vid"); if (!v.src || v.readyState < 2) return; const t = now(); if (!on) { if (!v.paused) v.pause(); if (Math.abs(v.currentTime - t) > .1 && !v.seeking) v.currentTime = t; return } if (v.paused && t < v.duration) v.play().catch(() => { }); const d = t - v.currentTime; if ((hard || Math.abs(d) > .2) && (hard || !v.seeking)) { syncV.t0 = performance.now(); v.currentTime = Math.max(0, t + (syncV.lag || .05)); v.playbackRate = 1 } else v.playbackRate = Math.abs(d) > .025 ? clamp(1 + d * .6, .9, 1.1) : 1 }
-/* cuánto tarda el video en acomodarse después de un salto, para caer justo la próxima vez */
-$("#vid").addEventListener("seeked", () => { const v = $("#vid"); if (!on || !syncV.t0) return; const d = now() - v.currentTime; syncV.t0 = 0; if (Math.abs(d) > .04 && Math.abs(d) < 3) syncV.lag = clamp((syncV.lag || .05) + d * .7, 0, 1.5) });
-setInterval(() => view === "sing" && syncV(), 250);
+/* el video va atado a la música. Después de un salto se busca un poco más adelante y espera ahí, clavado; si quedó atrás, corre hasta alcanzarla */
+function syncV(hard) {
+  const v = $("#vid"); if (!v.src || v.readyState < 1) return; const t = now();
+  if (!on) { clearTimeout(syncV.h); syncV.f = 0; v.classList.remove("busca"); if (!v.paused) v.pause(); if (Math.abs(v.currentTime - t) > .1 && !v.seeking) v.currentTime = t; return }
+  /* fuera de tiempo no se muestra: mejor el fondo un segundo que la boca corrida */
+  const d = t - v.currentTime, pt = performance.now(), feo = hard || v.seeking || Math.abs(d) > .22; if (!feo) syncV.f = 0; else syncV.f = syncV.f || pt; v.classList.toggle("busca", feo && pt - syncV.f < 5000 && t < v.duration);
+  if (v.seeking && !hard) return;
+  if (hard || Math.abs(d) > 3 && t < v.duration) { clearTimeout(syncV.h); syncV.t0 = performance.now(); v.playbackRate = 1; if (!v.paused) v.pause(); v.currentTime = Math.max(0, t + (syncV.lag || .4)); return }
+  if (d < (v.paused ? -.03 : -.2)) { if (!v.paused) v.pause(); clearTimeout(syncV.h); syncV.h = setTimeout(() => on && view === "sing" && !v.seeking && syncV(), -d * 1000 - 15); return }
+  if (v.paused && t < v.duration) v.play().catch(() => { });
+  v.playbackRate = Math.abs(d) > .025 ? clamp(1 + d * (d > .15 ? 1.8 : .6), .9, 3) : 1
+}
+/* cuánto tarda este equipo en buscar, para caer justo la próxima vez */
+$("#vid").addEventListener("seeked", () => { if (!on || !syncV.t0) return; const s = (performance.now() - syncV.t0) / 1000; syncV.t0 = 0; syncV.lag = clamp(Math.max(s * 1.2 + .06, (syncV.lag || .4) * .55), .15, 1.6); syncV() });
+setInterval(() => view === "sing" && syncV(), 120);
 
 /* controles */
 let it; const wake = () => { $("#sing").classList.remove("idle"); clearTimeout(it); it = setTimeout(() => $("#mix").hidden && $("#pause").hidden && $("#sing").classList.add("idle"), 2500) }; $("#sing").onmousemove = $("#sing").ontouchstart = wake;

@@ -30,6 +30,12 @@ def youtube_id(v):
     return m[1] if m else None
 
 
+def audio_id(h):
+    """El video de YouTube con el que se hizo la partitura: en USDB, «a=» es el del audio y «v=» el de la imagen."""
+    m = re.search(r"(?:^|,)\s*a=(?:https?://\S*?(?:v=|youtu\.be/))?([\w-]{11})(?![\w-])", urllib.parse.unquote(h.get("VIDEO", "")))
+    return youtube_id(h.get("AUDIOURL")) or (m[1] if m else None)
+
+
 def parse(txt):
     """Devuelve {title, artist, video, gap, lines:[{s,e,who,notes:[{s,e,p,t,x}]}]} en segundos."""
     h, body = {}, []
@@ -90,7 +96,7 @@ def parse(txt):
                     ns[i - 1]["x"] += " "
     vid = youtube_id(h.get("VIDEO")) or youtube_id(h.get("AUDIOURL")) or youtube_id(h.get("VIDEOURL"))
     return dict(title=h.get("TITLE", ""), artist=h.get("ARTIST", ""), video=vid, head=h, lines=lines,
-                audio=h.get("AUDIO") or h.get("MP3"), dur=max(l["e"] for l in lines), videogap=num("VIDEOGAP"))
+                yt=audio_id(h) or vid, audio=h.get("AUDIO") or h.get("MP3"), dur=max(l["e"] for l in lines), videogap=num("VIDEOGAP"))
 
 
 class Index:
@@ -101,6 +107,9 @@ class Index:
         self.local = []
         self.usdb_cookie = None
         self.usdb_state = ""
+        self.usdb_entrar = None    # vuelve a conectar cuando la sesión se venció
+        self.usdb_t = 0
+        self.vistas = {}           # búsquedas ya hechas en USDB
 
     def _add(self, lst, name, **k):
         name = re.sub(r"\s*\[[^\]]*\]", "", name)
@@ -230,30 +239,63 @@ class Index:
 
     ROW = re.compile(r'<tr class="list_tr\d"\s+data-songid="(\d+)".*?</tr>', re.S)
 
-    async def usdb_find(self, s, artist, title):
-        if not self.usdb_cookie:
-            return []
+    async def _usdb_lista(self, s, artist, title, n):
         async with s.post(self.U, params={"link": "list"}, cookies=self.usdb_cookie,
-                          data=dict(interpret=main_artist(artist), title=strip_feat(title), order="views", ud="desc", limit="20", details="1")) as r:
+                          data=dict(interpret=artist, title=title, order="views", ud="desc", limit=str(n), details="1")) as r:
             t = html.unescape(await r.text(encoding="utf-8", errors="replace"))
         out = []
         for m in self.ROW.finditer(t):
             td = [re.sub(r"<[^>]*>", "", x).strip() for x in re.findall(r"<td[^>]*>(.*?)</td>", m[0], re.S)]
             if len(td) >= 4:
-                k = .55 * similar(td[3], title) + .45 * similar(td[2], artist)
-                if k > .74:
-                    out.append((k + .02, dict(src="usdb", sid=m[1], artist=td[2], title=td[3])))
-        out.sort(key=lambda x: -x[0])
-        return out[:3]
+                out.append((m[1], td[2], td[3]))
+        return out
+
+    async def usdb_find(self, s, artist, title):
+        """Primero artista y tema; si no está escrito igual, solo el tema y solo el artista."""
+        if not self.usdb_cookie:
+            return []
+        t0, a0 = strip_feat(clean_title(title)), main_artist(artist)
+        t0 = re.sub(r"\s*[(\[].*$", "", t0).strip() or t0          # «(Spanish Version)», «(Take 23…)»: allá va sin eso
+        k = (norm(a0), norm(t0))
+        if k in self.vistas:
+            return self.vistas[k]
+        out, algo = {}, False
+        for q in ((a0, t0, 30), ("", t0, 100), (a0, "", 100)):
+            if not (q[0] or q[1]):
+                continue
+            filas = await self._usdb_lista(s, *q)
+            if not filas and not algo and time.time() - self.usdb_t > 600 and self.usdb_entrar:
+                self.usdb_t = time.time()              # nada de nada: puede ser que la sesión se haya vencido
+                await self.usdb_entrar()
+                if not self.usdb_cookie:
+                    return []
+                filas = await self._usdb_lista(s, *q)
+            algo = algo or bool(filas)
+            for sid, a, t in filas:
+                st = similar(strip_feat(clean_title(t)), t0)
+                p = .55 * st + .45 * max(similar(main_artist(a), a0), similar(a, artist))
+                if st >= .7 and p > .74:
+                    out.setdefault(sid, (p + .02, dict(src="usdb", sid=sid, artist=a, title=t)))
+            if out:
+                break
+        r = sorted(out.values(), key=lambda x: -x[0])[:5]
+        if len(self.vistas) > 400:
+            self.vistas.clear()
+        self.vistas[k] = r
+        return r
 
     async def usdb_text(self, s, sid):
+        d = os.path.join(self.folder, "ultrastar", "usdb")
+        try:
+            return open(os.path.join(d, f"{int(sid)}.txt"), encoding="utf8").read()      # ya bajada
+        except OSError:
+            pass
         async with s.post(self.U + "index.php", params={"link": "gettxt", "id": sid}, data={"wd": "1"}, cookies=self.usdb_cookie) as r:
             t = await r.text(encoding="utf-8", errors="replace")
         m = re.search(r"<textarea[^>]*>(.*?)</textarea>", t, re.S)
         if not m:
             raise ValueError("USDB no devolvió el texto")
         x = html.unescape(m[1])
-        d = os.path.join(self.folder, "ultrastar", "usdb")
         os.makedirs(d, exist_ok=True)
         open(os.path.join(d, f"{sid}.txt"), "w", encoding="utf8").write(x)
         return x

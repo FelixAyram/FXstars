@@ -201,6 +201,7 @@ class Engine:
         self.orig = self.inst = np.zeros((1, 2), np.float32)
         self.sgain = 1.0
         self.pos = 0
+        self.salto = None                       # a dónde hay que ir en cuanto se apague el pedacito que suena
         self.fade = 0.0
         self.playing = False
         self.ended = False
@@ -269,13 +270,16 @@ class Engine:
         R[:] = 0
         g = self.g
         p0 = self.pos
+        suena = self.playing and self.salto is None         # para saltar baja 20 ms, cambia de lugar y vuelve a subir
         song_on = self.playing or self.fade > 0
         if song_on:
             self.pos, self.fade = mix_song(self.orig, self.inst, self.pos, g["vocal"], g["song"] * self.sgain,
-                                           self.fade, 1 / 960, self.playing, L, R)
-            if self.playing and self.pos >= len(self.orig):
+                                           self.fade, 1 / 960, suena, L, R)
+            if suena and self.pos >= len(self.orig):
                 self.playing = False
                 self.ended = True
+        if self.salto is not None and self.fade <= 0:
+            self.pos, self.salto = self.salto, None
         rec = self.rec if song_on else None
         if rec is not None:                         # música y voces por separado: la voz va aunque no salga por los parlantes
             rec["m"].append(np.stack([L, R], 1).astype(np.float32))
@@ -630,7 +634,7 @@ class Engine:
             if not m.get("keep"):
                 self.playing = False
                 time.sleep(0.03)
-                self.pos, self.fade, self.ended = 0, 0.0, False
+                self.pos, self.fade, self.ended, self.salto = 0, 0.0, False, None
             self.orig, self.inst, self.sgain = o[:n], i[:n], float(m.get("gain", 1))
             self.tell(ev="loaded", dur=n / FS)
         elif c == "targets":
@@ -641,16 +645,13 @@ class Engine:
         elif c == "pause":
             self.playing = False
         elif c == "seek":
-            was, self.playing = self.playing, False
-            time.sleep(0.03)
-            self.pos = int(max(0, min(m["t"] * FS, len(self.orig) - 1)))
-            self.playing = was
+            self.salto = int(max(0, min(m["t"] * FS, len(self.orig) - 1)))
         elif c == "stop":
             self.playing = False
             self.rec = None                     # otro tema o salir: la grabación termina ahí
             time.sleep(0.03)
             self.orig = self.inst = np.zeros((1, 2), np.float32)
-            self.pos = 0
+            self.pos, self.salto = 0, None
             self.targ = [np.full(1, -1.0)] * 2
         elif c == "rec":
             self.rec = dict(m=[], v=[], lat=[[], []], p=[None, None]) if m["on"] else None
@@ -748,7 +749,7 @@ class Engine:
             fr = []
             while self.frames:
                 fr.append(self.frames.popleft())
-            m = dict(ev="t", pos=max(0.0, (self.pos - self.salida()) / FS), play=self.playing, fr=fr,
+            m = dict(ev="t", pos=max(0.0, ((self.pos if self.salto is None else self.salto) - self.salida()) / FS), play=self.playing, fr=fr,
                      lv=[[float(v.st[0]), float(v.st[1]), float(v.st[4]) if v.st[5] > .55 or v.st[1] > -48 else 0.0, float(v.st[10])] for v in self.v],
                      pk=float(self.pk), xr=self.xr, load=self.load,
                      lat=[round(self.lat(i) / FS * 1000, 1) if self.readers[i] else None for i in range(2)],

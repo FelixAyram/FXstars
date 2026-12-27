@@ -27,7 +27,16 @@ from .juego import Game, dificultad
 
 DATA = os.path.join(HERE, "datos")
 CACHE = os.path.join(DATA, "cache")
+OTRA_VERSION = re.compile(r"\b(live|en vivo|ao vivo|ac[uú]stic\w*|acoustic|unplugged|cover|remix|karaoke|instrumental|take \d+|demo)\b", re.I)      # la eligieron a propósito
 MALOS = re.compile(r"karaoke|instrumental|\bcover|\breact|reacci[oó]n|reaccion|\b8d\b|slowed|sped up|nightcore|tutorial|challenge|\breto\b|parod|animati[co]|\bbut\b.*\bonly\b|world record|mal animado|an[aá]lisis|explained|1 hour|1 hora|\bloop\b", re.I)
+
+
+def otro_idioma(lines, lyr):
+    """La misma melodía con otra letra (versión en otro idioma): sus palabras casi no están en las letras encontradas."""
+    pal = lambda t: set(re.findall(r"[a-z]{3,}", textos.norm(t)))
+    a = pal(" ".join("".join(n["x"] for n in l["notes"]).replace("~", "") for l in lines))
+    b = set().union(*(pal(" ".join(w[2] for l in c["lines"] for w in l["words"])) for c in lyr)) if lyr else set()
+    return len(a) > 25 and len(b) > 25 and len(a & b) < .3 * len(a)
 
 
 def orden(i, v, q):
@@ -445,20 +454,37 @@ class App:
             c["id"] = f"{c['source']}{i}"
         lyr = self.marcada(sid, mel, song["dur"]) + lyr
         song.update(lyrics=lyr, log=log, mel=mel, charts=[], ms=saved["ms"] or 0, a48=a48, ins=ins, gain=gain)
-        for sc, it in charts[:3]:
+        otro = None
+        for sc, it in charts[:6]:
+            if len(song["charts"]) == 3:
+                break
             try:
                 p = ultrastar.parse(await self.ix.text(self.http, it))
+                if otro_idioma(p["lines"], lyr):
+                    print("partitura en otro idioma:", it.get("title"), flush=True)
+                    continue
                 pn = cancion.pitch_notes(p["lines"])
                 off, z, tr = await run(an.align_notes, pn, mel)
                 if loc:
                     off = 0.0 if z < 4.5 else off
-                ok = z > 5.2 or bool(loc) or p["video"] == sid and z > 3.5
+                ok = z > 5.2 or bool(loc) or sid in (p["video"], p["yt"]) and z > 3.5
+                if not ok and p["yt"] and p["yt"] != sid:
+                    otro = otro or p["yt"]
                 if ok:
                     song["charts"].append(dict(id=f"us{len(song['charts'])}", lines=cancion.shift(p["lines"], off), z=round(z, 1), off=round(off, 2),
-                                               name={"repo": "UltraStar (público)", "local": "UltraStar (tu carpeta)", "usdb": "USDB"}[it["src"]]))
+                                               usdb=it["src"] == "usdb" or os.sep + "usdb" + os.sep in it.get("path", ""), name={"repo": "UltraStar (público)", "local": "UltraStar (tu carpeta)", "usdb": "USDB"}[it["src"]]))
             except Exception as e:
                 print("partitura descartada:", it.get("path"), repr(e), flush=True)
         song["charts"].sort(key=lambda c: -c["z"])
+        # hay partitura pero es de otra edición: se canta con el video para el que la hicieron, que calza justo
+        if otro and not song["charts"] and not req.get("de") and not OTRA_VERSION.search((inf or {}).get("title") or ""):
+            try:
+                await self.get_info(otro)
+            except Exception:
+                otro = None
+            if otro:
+                self.cast(dict(ev="toast", msg="La partitura de USDB es de otra edición: uso el video para el que la hicieron, así calza justo."))
+                return await self.prepare(dict(req, id=otro, title=title, artist=artist, de=sid))
         self.step("notas", "Partitura UltraStar encontrada y alineada" if song["charts"] else "Sin partitura: uso las notas medidas", True)
         n = len({c["source"] for c in lyr})
         self.step("letra", f"Letra en {n} fuente{'s' if n != 1 else ''}" if n else "Sin letra sincronizada", True, not n and not song["charts"])
@@ -471,7 +497,7 @@ class App:
         elif song["charts"]:
             await run(lambda: [self.partitura(song, c) for c in song["charts"]])
         if len(song["charts"]) > 1:                      # la que mejor coincide con lo que se canta, de a pasos para no cambiar por nada
-            song["charts"].sort(key=lambda c: -round(cancion.agreement(cancion.pitch_notes(self.partitura(song, c)), mel) / .08))
+            song["charts"].sort(key=lambda c: (-round(cancion.agreement(cancion.pitch_notes(self.partitura(song, c)), mel) / .08), not c["usdb"]))
         if lyr and not loc:                          # para repetirla sin esperar
             self.ya.pop(sid, None)
             self.ya[sid] = dict(song)
@@ -587,9 +613,9 @@ class App:
                 r.append((3, it))
         r += self.ix.find(artist, title, sid)
         try:
-            r += await asyncio.wait_for(self.ix.usdb_find(self.http, artist, title), 8)
-        except Exception:
-            pass
+            r += [(s + .5, i) for s, i in await asyncio.wait_for(self.ix.usdb_find(self.http, artist, title), 14)]      # USDB manda: ahí están revisadas
+        except Exception as e:
+            print("USDB no contestó:", repr(e), flush=True)
         seen, out = set(), []
         for s, i in sorted(r, key=lambda x: -x[0]):
             k = i.get("path") or i.get("sid")
@@ -1183,6 +1209,9 @@ class App:
     async def usdb(self):
         s = self.st.s
         pw = unseal(s["usdb_pw"])
+        self.ix.usdb_entrar = self.usdb
+        self.ix.vistas.clear()
+        self.ya.clear()                      # lo ya preparado se vuelve a buscar, ahora con USDB
         if s["usdb_user"] and pw:
             try:
                 await self.ix.usdb_login(self.http, s["usdb_user"], pw)
@@ -1248,7 +1277,8 @@ class App:
             f = self.ix.find(v["artist"], v["song"], v["id"], 1, .8)
             v["chart"] = bool(f)
             v["o"] = orden(i, v, q) - (2 if v["chart"] else 0)
-        if r.query.get("usdb") and self.ix.usdb_cookie:      # con la cuenta de USDB también se pregunta allá
+        if self.ix.usdb_cookie:      # con la cuenta de USDB siempre se pregunta allá
+            lim = 6 if r.query.get("usdb") else 3.5
             pares = {}
             for v in res:
                 if not v["chart"]:
@@ -1256,9 +1286,10 @@ class App:
 
             async def mira(vs):
                 try:
-                    if await asyncio.wait_for(self.ix.usdb_find(self.http, vs[0]["artist"], vs[0]["song"]), 6):
+                    if await asyncio.wait_for(self.ix.usdb_find(self.http, vs[0]["artist"], vs[0]["song"]), lim):
                         for v in vs:
                             v["chart"] = True
+                            v["o"] -= 2
                 except Exception:
                     pass
             await asyncio.gather(*(mira(x) for x in list(pares.values())[:8]))
