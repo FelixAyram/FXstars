@@ -177,3 +177,7 @@ body:not(.noche) #top{background:linear-gradient(var(--pl),transparent)}body:not
 /* equipos sin placa de video: todo quieto y sin sombras, así aparece enseguida */
 .lenta *,.lenta *:before,.lenta *:after{animation-duration:.01s!important;animation-delay:0s!important;animation-iteration-count:1!important;transition:none!important;filter:none!important;backdrop-filter:none!important;box-shadow:none!important;text-shadow:none!important;will-change:auto!important}
 .lenta #fondo i,.lenta .lluvia,.lenta .paseo,.lenta #res>.conf{display:none}
+.lenta .puerta:before{display:none}.lenta .puerta,.lenta .puerta:hover{border:4px solid #dcb35c}.lenta .card .im:after{border:4px solid #dcb35c!important;border-radius:14px;top:-4px!important;right:-4px!important;bottom:-4px!important;left:-4px!important}
+.lenta #prep .box img{border:4px solid #dcb35c}.lenta .puerta,.lenta .puerta:hover{background:var(--f)}
+.lenta .tab.on svg:not([data-foto="3"]):not([data-foto="2"]){visibility:hidden}
+.lenta .senda,.lenta #dock,.lenta #bTur{background-image:none;background-color:var(--pan2)}.lenta .tab.on img[src^="data:image/svg"]:not([data-foto="3"]){visibility:hidden}

@@ -73,7 +73,10 @@ jobs:
           - {api: 33, arch: x86_64, que: completa, img: default, gpu: swangle_indirect}
           - {api: 34, arch: x86_64, que: completa, img: default, gpu: swangle_indirect}
           - {api: 35, arch: x86_64, que: completa, img: default}
+          - {api: 35, arch: x86_64, que: completa, img: default, vez: b}
           - {api: 30, arch: x86_64, que: actualiza, img: default}
+          - {api: 30, arch: x86_64, que: actualiza, img: default, vez: b}
+          - {api: 30, arch: x86_64, que: actualiza, img: default, vez: c}
           - {api: 26, arch: x86, que: arranque, img: google_apis}
     steps:
       - uses: actions/checkout@v4
@@ -96,9 +99,9 @@ jobs:
           script: bash android/pruebas/emulador.sh ${{ matrix.que }}
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: "prueba-android-${{ matrix.api }}", path: salida}
+        with: {name: "prueba-android-${{ matrix.api }}${{ matrix.vez }}", path: salida}
       - name: Dejar las fotos a mano
         if: always() && github.ref_name == 'android' && matrix.que != 'arranque'
         run: |
-          cd salida && git init -q -b fotos-${{ matrix.api }} && git add -A && git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Fotos de la prueba"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" fotos-${{ matrix.api }}
+          cd salida && git init -q -b fotos-${{ matrix.api }}${{ matrix.vez }} && git add -A && git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Fotos de la prueba"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" fotos-${{ matrix.api }}${{ matrix.vez }}

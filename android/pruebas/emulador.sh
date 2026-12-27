@@ -16,7 +16,8 @@ if [ "$1" = completa ] && [ $OK = 0 ]; then
   adb logcat -c; time abrir; sleep 4
   adb forward tcp:9222 localabstract:webview_devtools_remote_$(adb shell pidof $PK | tr -d '\r')
   # imagen con visor web viejo: la app avisa. Se lee el aviso y se toca Entendido, como haría cualquiera
-  adb shell 'uiautomator dump /sdcard/u.xml >/dev/null; cat /sdcard/u.xml' </dev/null | python android/pruebas/entendido.py
+  if adb logcat -d -s Karaoke | grep -qE "WebView ([0-9]|[0-9][0-9]|10[0-4])\."; then for k in 1 2 3 4 5 6; do
+    adb shell 'rm -f /sdcard/u.xml; uiautomator dump /sdcard/u.xml >/dev/null; cat /sdcard/u.xml' </dev/null 2>/dev/null | python android/pruebas/entendido.py | grep "cartel cerrado" && break; sleep 2; done; fi
   timeout 420 python android/pruebas/conducir.py 9222 salida 2>&1 | tee salida/conducir.txt
   grep -q "^resultado:.*Afinaci" salida/conducir.txt && ! grep -q "NO HAY GRABACION" salida/conducir.txt && grep -q "^perfil: True" salida/conducir.txt && grep -q "^google: ABRE | al cancelar: No se inici" salida/conducir.txt; OK=$?
   python android/pruebas/seve.py salida/real_cantando.png salida/real_cantando_h.png,salida/real_serie0.png,salida/real_serie1.png,salida/real_serie2.png || OK=1

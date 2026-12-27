@@ -61,8 +61,8 @@ const petalos = (x, y, n = 7) => { const f = document.createDocumentFragment(); 
 /* pétalo oscuro, pétalo claro, luz, [rayos, luciérnagas, pétalos] */
 const LUCES = { pradera: [[.93, .68, .74], [1, .92, .9], [1, .95, .76], [.6, .25, .7]], manuscrito: [[.7, .45, .08], [1, .86, .45], [1, .85, .5], [.25, .35, 0]], estanque: [[.8, .4, .1], [1, .8, .4], [1, .72, .3], [.3, 1.2, 0]], romance: [[.66, .25, .36], [.97, .74, .74], [1, .78, .48], [.8, .3, 1]], jardin: [[.75, .45, .6], [1, .88, .93], [1, .95, .72], [.9, .35, .8]] };
 const LUZ = (() => {
-  const cv = h("canvas", { id: "luz" }), gl = cv.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: false, powerPreference: "low-power" }); if (!gl) return { cv };
-  { const d = gl.getExtension("WEBGL_debug_renderer_info"), n = d ? String(gl.getParameter(d.UNMASKED_RENDERER_WEBGL)) : ""; if (/swiftshader|llvmpipe|software|basic render/i.test(n) && !window.CONLUZ || /[?&]lenta/.test(location.search)) { document.body.classList.add("lenta"); console.log("sin placa de video, modo liviano: " + n); return { cv, lenta: true } } console.log("placa: " + n) }      // sin placa de video, dibujar esto traba todo lo demás
+  const cv = h("canvas", { id: "luz" }); if (PLACA.lenta) return { cv, lenta: true };      // sin placa de video, dibujar esto traba todo lo demás
+  const gl = cv.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: false, powerPreference: "low-power" }); if (!gl) return { cv };
   const fs = `precision mediump float;uniform vec2 r,m;uniform float t;uniform vec3 a,b,l;uniform vec3 k;
 float h(float n){return fract(sin(n*12.9898)*4375.85);}
 float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);float a=i.x+i.y*57.;return mix(mix(h(a),h(a+1.),f.x),mix(h(a+57.),h(a+58.),f.x),f.y);}
