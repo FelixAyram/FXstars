@@ -2,6 +2,7 @@
 de internet suele ser de otra edición del tema. Después, si la fuente solo dice cuándo empieza el verso, busca entre todos
 los repartos posibles el que mejor hace caer las sílabas en los ataques de la voz. Valores elegidos contra partituras humanas."""
 import difflib
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from numba import njit
@@ -200,6 +201,103 @@ def tramos(L, mel, palabra, R=45.0):
             d[k] = d[u]
         u = k
     return d
+
+
+@njit(cache=True, nogil=True)
+def _estira(g, sung, nl, on, cv, esc, sig, wo, wv, wh, J, hueco):
+    """g[i]: distancia original a la palabra anterior (casillas); sung[i]: parte de esa distancia que se canta; nl[i]: 1 si empieza verso."""
+    N, T = len(g), len(on)
+    D = np.full((N, T), -1e9, np.float32); B = np.full((N, T), -1, np.int32); C = np.full((N, T), -1, np.int32)
+    G = np.full(T, -1e9, np.float32); Gi = np.full(T, -1, np.int32); Gt = np.full(T, -1, np.int32)   # mejor verso ya terminado
+    for i in range(N):
+        if nl[i]:
+            for t in range(T):
+                # voz de sobra que queda sin letra antes de esta entrada
+                pre = cv[t] - cv[max(0, t - 20)]
+                ini = -hueco * cv[t] * H + wo * on[t] - wh * pre / 20
+                if i == 0 or ini - J > D[i, t]:
+                    D[i, t] = ini - (J if i else 0); B[i, t] = -1; C[i, t] = -1
+                if i and G[t] - J + wo * on[t] - wh * pre / 20 - hueco * cv[t] * H > D[i, t]:
+                    D[i, t] = G[t] - J + wo * on[t] - wh * pre / 20 - hueco * cv[t] * H; B[i, t] = Gt[t]; C[i, t] = Gi[t]
+        if i:
+            e = max(2., g[i] * esc); lo = max(2, int(e * .5)); hi = int(e * 2) + 2
+            for q in range(lo, hi + 1):
+                p = -.5 * (np.log(q / e) / sig) ** 2
+                k = max(1, int(round(q * sung[i])))
+                for t in range(q, T):
+                    s = t - q; d = D[i - 1, s]
+                    if d < -1e8: continue
+                    v = (cv[s + k] - cv[s]) 
+                    r = cv[t] - cv[s + k]
+                    c = d + p + wo * on[t] + wv * (v / k - .5) * min(1.5, .5 + k / 40)
+                    if q - k > 8: c -= wh * (r / (q - k)) * min(3., (q - k) / 25)
+                    if c > D[i, t]: D[i, t] = c; B[i, t] = s; C[i, t] = i - 1
+        if i + 1 == N or nl[i + 1]:                       # terminó un verso: desde acá se puede saltar
+            m = -1e9; mt = -1
+            dl = 10
+            for t in range(dl, T):
+                x = D[i, t - dl] + hueco * cv[t] * H
+                if x > m: m = x; mt = t - dl
+                if m > G[t]: G[t] = m; Gt[t] = mt; Gi[t] = i
+    # final: lo que quede cantado después también cuenta como hueco
+    b = -1e9; bi = 0; bt = 0
+    for i in range(N):
+        if i + 1 == N or nl[i + 1]:
+            for t in range(T):
+                x = D[i, t] - hueco * max(0., cv[T] - cv[min(T, t + 60)]) * H - (J if i + 1 < N else 0)
+                if x > b: b = x; bi = i; bt = t
+    r = np.full(N, -1, np.int32); i, t = bi, bt
+    while i >= 0 and t >= 0:
+        r[i] = t; a, c = B[i, t], C[i, t]; i, t = c, a
+    return b, r
+
+
+def elastica(L, mel, sig=.16, J=9.0):
+    """Para tomas cantadas a otra velocidad (en vivo, ensayos, otra versión): sigue la voz palabra por palabra, estirando o
+    apretando la letra, y saltea los versos que en esta grabación no se cantan."""
+    O, V = senales(mel)
+    O, cv = O.astype(np.float32), np.concatenate([[0], np.cumsum(V)]).astype(np.float64)
+    W = [(w[0], w[1], j == 0) for l in L for j, w in enumerate(l["words"])]
+    s, e = np.array([w[0] for w in W]), np.array([w[1] for w in W])
+    g = np.maximum(np.diff(s, prepend=s[0]) / H, 2)
+    canta = np.ones(len(W))
+    canta[1:] = np.clip((e[:-1] - s[:-1]) / np.maximum(.04, np.diff(s)), .15, 1)
+    nl = np.array([w[2] for w in W]).astype(np.int8)
+
+    def una(x):
+        b, r = _estira(g, canta, nl, O, cv, x, sig, 1.0, 1.0, 1.0, J, HUECO)
+        return b - .15 * len(W) * abs(np.log(x)), x, r
+    with ThreadPoolExecutor(3) as ex:
+        _, x, r = max(ex.map(una, (.75, .85, .93, 1, 1.07, 1.17, 1.33)), key=lambda z: z[0])
+    t = r * H
+    for i in np.flatnonzero(nl):                    # la entrada del verso es donde arranca la voz, no donde ya suena fuerte
+        a = int(r[i])
+        k = a
+        while k > max(1, a - int(.3 / H)) and V[k - 1] > .15 and V[k - 1] <= V[k] + .05:
+            k -= 1
+        if a > 0 and V[max(0, k - 2)] < .15:
+            t[i] = k * H
+    N, k = [], 0
+    for l in L:
+        ws, n = l["words"], len(l["words"])
+        q, ok = t[k:k + n], (r[k:k + n] >= 0).all()
+        k += n
+        if not ok:
+            continue
+        P = []
+        for j, w in enumerate(ws):
+            z = (q[j + 1] - q[j]) / max(.04, ws[j + 1][0] - w[0]) if j + 1 < n else x
+            f = q[j] + max(.06, (w[1] - w[0]) * z)
+            P.append([round(float(q[j]), 3), round(float(min(f, q[j + 1]) if j + 1 < n else f), 3), w[2]])
+        N.append(dict(l, s=P[0][0], e=P[-1][1], words=P, el=1))
+    suena = lambda l: np.mean([V[int(w[0] / H):int(w[0] / H) + 8].max(initial=0) > .3 for w in l["words"]])
+    while len(N) > 4 and suena(N[-1]) < .6:         # un verso colgado del final, donde ya no canta nadie
+        N.pop()
+    for p, q in zip(N, N[1:]):
+        if p["e"] > q["s"]:
+            p["e"] = q["s"]
+            p["words"][-1][1] = max(p["words"][-1][0] + .05, q["s"])
+    return N
 
 
 def _comunes(a, b):
@@ -417,3 +515,29 @@ def ubica(L, mel, palabra, d=None):
                 w[0] = min(w[0], y["s"] - .05)
                 w[1] = max(w[0] + .04, min(w[1], y["s"]))
     return N, float(np.nanmedian(d))
+
+
+def ubica_todas(cands, mel, dur):
+    """Todas las letras puestas sobre la voz y ordenadas de mejor a peor: ([cand], {id: (versos, corrimiento)})."""
+    corr = consenso(cands, mel)
+    S = {c["id"]: ubica(c["lines"], mel, c["sync"] == "word", corr.get(c["id"])) for c in cands}
+    O, V = senales(mel)
+    cae = lambda L: _calce([w[0] for l in L for w in l["words"]], 0, O, V) if L else 0.0
+    pal = [c for c in cands if c["sync"] == "word" and len(c["lines"]) >= 6]
+    if pal and max(cae(S[c["id"]][0]) for c in pal) < 1.38 and not any(c["sync"] != "word" and c.get("dur") and abs(c["dur"] - dur) < .03 * dur for c in cands):
+        # ninguna calza: esta toma se canta a otra velocidad que el disco. Manda el texto en el que coinciden más fuentes
+        T = {c["id"]: [w[0] for w in _palabras(c["lines"])] for c in cands}
+        apoyo = lambda c: max([sum(m.size for m in difflib.SequenceMatcher(None, T[c["id"]], T[o["id"]], autojunk=False).get_matching_blocks() if m.size > 1) / max(1, len(T[c["id"]]))
+                               for o in cands if o is not c] or [1.0])
+        mejor = None
+        for c in sorted(pal, key=lambda c: -apoyo(c))[:3]:
+            E = elastica(c["lines"], mel)
+            v = cae(E) + 3 * min(1.0, apoyo(c)) - .4 * (1 - len(E) / len(c["lines"]))
+            if len(E) >= 4 and cae(E) > cae(S[c["id"]][0]) + .45 and (mejor is None or v > mejor[0]):
+                mejor = v, c, E
+        if mejor:
+            _, c, E = mejor
+            S[c["id"]] = E, S[c["id"]][1]
+            return [c] + [o for o in cands if o is not c], S
+    U = {k: u[0] for k, u in S.items()}
+    return orden(cands, U, mel, acuerdo(cands, corr)), S

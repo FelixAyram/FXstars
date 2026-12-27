@@ -695,8 +695,8 @@ class Engine:
         """Cuánto tarda en oírse lo que sale (muestras). Los mejoradores de sonido y el Bluetooth agregan demora que
         Windows no cuenta: si el retardo está medido por parlante, se sabe la verdad."""
         o = self.outlat * FS
-        for r, rt, v in zip(self.readers, self.rt, self.v):
-            if r and v.p[4] > 0 and 0 < rt < .5 * FS:
+        for r, rt in zip(self.readers, self.rt):
+            if r and 0 < rt < .5 * FS:
                 return max(o, rt - .02 * FS)         # lo que resta es la entrada del micrófono
         return o
 

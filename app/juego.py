@@ -238,7 +238,7 @@ class Game:
         ps = [p for p in self.p if p.mic == i]
         if not ps:
             return None
-        gate = min(self.gate[i], -58.0) if self.margen[i] > -9 else self.gate[i]     # la compuerta es para lo que se oye: con parlantes decide lo aprendido
+        gate = min(self.gate[i], -60.0)     # la compuerta de los ajustes es para lo que se oye: acá dejaba afuera al que canta bajito
         fl = self.floor[i]
         self.floor[i] = min(gate + 3, max(-85.0, fl + (.12 * (db - fl) if db < fl else .004)))      # con tope: cantar sin pausas no es ruido
         act = db > max(gate, self.floor[i] + 9) and (clar > CLARA or db > self.floor[i] + 20)

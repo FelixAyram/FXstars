@@ -12,7 +12,7 @@ DT = HOP / SR
 TIPOS = [("", (0, 4, 7)), ("m", (0, 3, 7)), ("7", (0, 4, 7, 10)), ("m7", (0, 3, 7, 10)), ("maj7", (0, 4, 7, 11)), ("sus4", (0, 5, 7)), ("dim", (0, 3, 6))]
 CUESTA = [0, 0, .085, .07, .095, .10, .11]      # los raros tienen que ganar con ventaja
 CIF = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
-VER = 1
+VER = 2
 
 
 def _mono(path):
@@ -69,15 +69,27 @@ def espectro(x):
     return junta(A), junta(Bj), G
 
 
+def golpes(x):
+    """Ataques cada 10 ms. La ventana es corta a propósito: con la de los acordes (medio segundo) el golpe se ve antes de sonar."""
+    M, h = 1024, 160
+    n = max(1, (len(x) - M) // h + 1)
+    w = np.hanning(M).astype(np.float32)
+    G, ant = np.zeros(n, np.float32), None
+    for a in range(0, n, 2048):
+        i = np.arange(a, min(n, a + 2048))
+        m = np.log1p(np.abs(np.fft.rfft(x[i[:, None] * h + np.arange(M)[None]] * w, axis=1)) * 30).astype(np.float32)
+        d = np.diff(np.concatenate([m[:1] if ant is None else ant, m]), axis=0)
+        G[i] = np.maximum(0, d).sum(1) + 4 * np.maximum(0, d[:, 1:10]).sum(1)      # el bombo y el bajo marcan más el tiempo
+        ant = m[-1:]
+    return G
+
+
 def pulso(G):
     """Tiempos de cada pulso (programación dinámica sobre los golpes) y pulsos por minuto."""
-    g = G - np.convolve(G, np.ones(16) / 16, "same")
-    g = np.maximum(0, g) / (g.std() + 1e-9)
-    # más resolución de la que da el cuadro: se interpola por dos
-    t2 = np.arange(len(g) * 4) / 4
-    q = np.interp(t2, np.arange(len(g)), g)
-    q = np.convolve(q, np.hanning(7) / np.hanning(7).sum(), "same")
-    dt = DT / 4
+    dt = .01
+    g = np.maximum(0, G - np.convolve(G, np.ones(100) / 100, "same"))
+    q = np.minimum(g / (g.std() + 1e-9), 4)
+    q = np.convolve(q, np.hanning(9) / np.hanning(9).sum(), "same")
     c = np.fft.irfft(np.abs(np.fft.rfft(q - q.mean(), 2 * len(q))) ** 2)[:int(1.6 / dt)]
     lag = np.arange(1, len(c))
     pr = np.exp(-.5 * (np.log2(np.maximum(lag * dt, 1e-3) / .58) / .55) ** 2)
@@ -88,7 +100,7 @@ def pulso(G):
     P = int(lag[c2[int(.3 / dt):].argmax() + int(.3 / dt)])
     D, B = np.zeros(len(q)), np.full(len(q), -1)
     ds = np.arange(int(P * .75), int(P * 1.33) + 1)
-    pen = -6 * np.log(ds / P) ** 2
+    pen = -60 * np.log(ds / P) ** 2
     for i in range(len(q)):
         k = i - ds
         o = k >= 0
@@ -101,7 +113,7 @@ def pulso(G):
     i = int(D[-P:].argmax()) + len(q) - P if len(q) > P else 0
     bt = []
     while i >= 0:
-        bt.append(i * dt + N / 2 / SR)
+        bt.append(i * dt + 512 / SR + .008)
         i = B[i]
     return np.array(bt[::-1]), 60 / (P * dt)
 
@@ -127,7 +139,7 @@ def detectar(path, tono=None):
     if len(x) < SR * 8:
         return dict(acordes=[], pulsos=[], bpm=0, uno=0, tono=[0, 0])
     C, Bj, G = espectro(x)
-    bt, bpm = pulso(G)
+    bt, bpm = pulso(golpes(x))
     if len(bt) < 8:
         bt = np.arange(.3, len(x) / SR, .5)
         bpm = 120
@@ -136,7 +148,7 @@ def detectar(path, tono=None):
     ed = np.concatenate([bt, [bt[-1] + 60 / bpm]])
     Q, R, E = np.zeros((len(bt), 12)), np.zeros((len(bt), 12)), np.zeros(len(bt))
     for i in range(len(bt)):
-        a, b = np.searchsorted(cen, (ed[i] + .04, ed[i + 1] + .04))
+        a, b = np.searchsorted(cen, (ed[i], ed[i + 1]))
         b = max(b, a + 1)
         Q[i], R[i] = np.median(C[a:b], 0) if b <= len(C) else 0, Bj[a:b].mean(0) if b <= len(C) else 0
         E[i] = Q[i].sum()

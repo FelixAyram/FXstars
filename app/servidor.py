@@ -537,17 +537,14 @@ class App:
         """La letra puesta sobre la voz de este video. Se calcula una vez por canción y por letra."""
         if "sinc" not in s:
             top = [c for c in s["lyrics"] if c.get("lines")][:8]
-            corr = sincro.consenso(top, s["mel"])
-            s["sinc"] = {c["id"]: sincro.ubica(c["lines"], s["mel"], c["sync"] == "word", corr.get(c["id"])) for c in top}
-            U = {k: u[0] for k, u in s["sinc"].items()}
-            top = sincro.orden(top, U, s["mel"], sincro.acuerdo(top, corr))
-            s["lyrics"] = top + [c for c in s["lyrics"] if c["id"] not in U]
+            top, s["sinc"] = sincro.ubica_todas(top, s["mel"], s["dur"])
+            s["lyrics"] = top + [c for c in s["lyrics"] if c["id"] not in s["sinc"]]
             s["arb"] = {}
         k = pick["id"]
         if k not in s["arb"]:                           # donde no coincide con las otras fuentes decide la voz grabada
             L, off = s["sinc"].get(k) or sincro.ubica(pick["lines"], s["mel"], pick["sync"] == "word", None)
             otras = [s["sinc"][c["id"]][0] for c in s["lyrics"] if c["id"] != k and c["id"] in s["sinc"]]
-            s["arb"][k] = sincro.corre(L, sincro.arbitra(L, otras, s["mel"])), off
+            s["arb"][k] = (L, off) if L and L[0].get("el") else (sincro.corre(L, sincro.arbitra(L, otras, s["mel"])), off)
         return s["arb"][k]
 
     def partitura(self, s, c):
