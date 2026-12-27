@@ -16,6 +16,8 @@ const SND = (() => {
     grillos() { const t = ctx(); for (let k = 0; k < 6; k++) { const a = t + .5 + k * .85, f = 4300 + (k % 2) * 260; for (let j = 0; j < 3; j++) for (let i = 0; i < 4; i++) { const u = a + j * .13 + i * .022; osc("sine", f, u, .02, env(u, .003, .09, .014)) } } },
     trombon() { const t = ctx(); [[233, .38], [220, .38], [208, .38], [196, 1.5]].forEach(([f, d], i) => { const a = t + i * .42, g = env(a, .04, .17, d), k = C.createBiquadFilter(); k.type = "lowpass"; k.Q.value = 5; k.frequency.setValueAtTime(350, a); k.frequency.linearRampToValueAtTime(1300, a + .12); k.frequency.linearRampToValueAtTime(400, a + d); k.connect(g); const o = osc("sawtooth", f, a, d + .1, k); if (i === 3) for (let j = 0; j < 14; j++) o.frequency.linearRampToValueAtTime(f * (1 + (j % 2 ? .025 : -.03)) * (1 - j * .006), a + .1 * (j + 1)) }) },
     redoble(d = 1.7) { const t = ctx(); for (let a = 0; a < d; a += .045) soplo(t + a, .06, 260, .8, env(t + a, .002, .08 + .16 * a / d, .045)); soplo(t + d, 1, 5200, .5, env(t + d, .003, .28, .8)) },
+    /* campanita de cuerda afinada; con todas listas, tres seguidas */
+    ting(todas) { const t = ctx(); (todas ? [2093, 2637, 3136] : [2637]).forEach((f, i) => { const a = t + i * .13; [[1, .2, 1.1], [2.76, .07, .5], [5.4, .03, .22]].forEach(([k, v, d]) => osc("sine", f * k, a, d + .05, env(a, .002, v, d))) }) },
     pop() { const t = ctx(), o = osc("sine", 380, t, .1, env(t, .004, .13, .07)); o.frequency.exponentialRampToValueAtTime(900, t + .07) },
     parar() { for (const x of vivos) try { x.stop() } catch (e) { } vivos = [] },
     fin(ok, est) { F.parar(); if (!S.fx) return; if (ok) est >= 4 ? F.yei() : F.aplausos(1); else { F.trombon(); setTimeout(() => $("#res").hidden || F.grillos(), 1900) } }

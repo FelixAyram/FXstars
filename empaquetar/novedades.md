@@ -45,3 +45,5 @@ Si ya tenías la app, instalá esta encima: tus perfiles, puntajes y grabaciones
 No hace falta tener Python ni nada más: viene todo incluido. Para Windows 10 u 11 de 64 bits.
 
 Si aparece "Windows protegió su PC", es porque el archivo no está firmado: **Más información** y **Ejecutar de todas formas**.
+- Afinador de ukelele y guitarra: suena un "ting" cuando la cuerda queda justa y queda marcada en verde, con la cuenta de cuántas faltan.
+- Lee mejor las voces suaves o con mucho aire.
