@@ -718,7 +718,7 @@ class Engine:
             while self.frames:
                 fr.append(self.frames.popleft())
             m = dict(ev="t", pos=max(0.0, (self.pos - self.salida()) / FS), play=self.playing, fr=fr,
-                     lv=[[float(v.st[0]), float(v.st[1]), float(v.st[4]), float(v.st[10])] for v in self.v],
+                     lv=[[float(v.st[0]), float(v.st[1]), float(v.st[4]) if v.st[5] > .55 or v.st[1] > -48 else 0.0, float(v.st[10])] for v in self.v],
                      pk=float(self.pk), xr=self.xr, load=self.load,
                      lat=[round(self.lat(i) / FS * 1000, 1) if self.readers[i] else None for i in range(2)],
                      un=[r.under if r else 0 for r in self.readers])

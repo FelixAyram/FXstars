@@ -478,7 +478,7 @@ def voice_block(x, refs, p, target, st, X, W, Pk, A, S, yh, rg, H, C, Z, cx1, cx
     if int(st[3]) % 2 == 0:
         fresh = True
         f, cl = seguir(yh[:NYIN], tk)
-        if db < p[P_GATE]:
+        if db < min(p[P_GATE], -72.0):         # la puerta es para lo que se oye: la nota se mide igual, aunque cantes bajito
             f = 0.0
         if f > 0:
             st[4] = 69 + 12 * math.log2(f / 440)

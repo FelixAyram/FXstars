@@ -444,7 +444,7 @@ struct Voz {
             fresca = true;
             double f, cl;
             seguir(&f, &cl);
-            if (db < p[P_GATE]) f = 0;
+            if (db < std::min((double)p[P_GATE], -72.0)) f = 0;
             if (f > 0) {
                 st[4] = 69 + 12 * log2(f / 440);
                 if (cl > .5) st[7] = FS / f;

@@ -102,7 +102,7 @@ class App:
     def aprende_voz(self, fr):
         """La persona habla o canta sola unos segundos: queda guardado cómo suena su voz en su micrófono."""
         e = self.escucho
-        piso = self.voice(e["mic"])["gate_db"]
+        piso = min(-60.0, self.voice(e["mic"])["gate_db"])
         for f in fr:
             if f[0] == e["mic"] and len(f) > 6:
                 e["piso"] = min(e["piso"], f[4]) + .01
