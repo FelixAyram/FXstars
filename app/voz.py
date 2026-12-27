@@ -4,9 +4,38 @@ NOTAS = ["Do", "Do♯", "Re", "Re♯", "Mi", "Fa", "Fa♯", "Sol", "Sol♯", "La
 TIPOS = [("Bajo", 46.5, "gm", "Voz muy grave y profunda, de las menos comunes."),
          ("Barítono", 52, "gm", "Voz grave y cálida, la más común entre voces graves."),
          ("Tenor", 56.5, "mg", "Voz media con brillo: llegás a los agudos del pop y el rock."),
-         ("Contralto", 60.5, "mg", "Voz media con cuerpo, con mucho color en los graves."),
-         ("Mezzosoprano", 64.5, "am", "Voz media y aguda, flexible: le va casi todo."),
+         ("Contralto", 60.5, "mg", "La más grave de las voces agudas: oscura, con mucho cuerpo. Es poco común."),
+         ("Mezzosoprano", 64.5, "am", "Entre la contralto y la soprano: cálida abajo y flexible arriba."),
          ("Soprano", 200, "am", "Voz aguda y brillante, para baladas y finales altos.")]
+
+# extensión de referencia de cada voz (midi; Do4 = do central) y a qué cuerda del coro va
+EXT = [("Bajo", 40, 64, "bajos"), ("Barítono", 43, 67, "bajos"), ("Tenor", 48, 72, "tenores"),
+       ("Contralto", 53, 77, "contraltos"), ("Mezzosoprano", 57, 81, "contraltos"), ("Soprano", 60, 84, "sopranos")]
+
+
+def detalle(i, lo, hi, med, h):
+    """Lo que se puede decir de más sin inventar: voz vecina, variante por altura, cuerda de coro y en qué zona canta."""
+    d = dict(tabla=[dict(n=n, a=a, b=b, na=nota(a), nb=nota(b)) for n, a, b, _ in EXT], cuerda=EXT[i][3])
+    for j, borde in ((i - 1, TIPOS[i - 1][1] if i else None), (i + 1, TIPOS[i][1])):
+        if borde is not None and 0 <= j < len(TIPOS) and abs(med - borde) <= 1.5:
+            d["cerca"] = TIPOS[j][0]
+    n = TIPOS[i][0]
+    if {n, d.get("cerca")} == {"Bajo", "Barítono"}:
+        d["sub"] = ("Bajo-barítono", "Está a mitad de camino: tiene graves de bajo y se mueve como un barítono.")
+    elif n == "Barítono" and hi >= 67:
+        d["sub"] = ("Barítono brillante", "Un barítono que sube hasta la zona del tenor. Así clasifican a Gardel en el Centro de Estudios Gardelianos.")
+    elif n == "Tenor" and hi >= 71:
+        d["sub"] = ("Tenor ligero", "Un tenor cómodo bien arriba.")
+    elif n == "Soprano" and hi >= 83:
+        d["sub"] = ("Soprano ligera", "Una soprano cómoda en lo más agudo.")
+    a, b = EXT[i][1], EXT[i][2]
+    tot = sum(v[0] for v in h.values())
+    z = [0.0, 0.0, 0.0]
+    for k, v in h.items():
+        z[0 if k < a + 8 else 1 if k <= b - 8 else 2] += v[0]
+    d["zonas"] = [round(100 * x / tot) for x in z]
+    d["octavas"] = round((hi - lo) / 12, 1)
+    return d
 
 
 def nota(m):
@@ -51,6 +80,7 @@ def analizar(h):
     peor = min(z, default=None)
     d = dict(tipo=TIPOS[i][0], texto=TIPOS[i][3], voces=TIPOS[i][2], lo=lo, hi=hi, med=med, grave=nota(lo), aguda=nota(hi), seg=round(tot),
              seguro=min(100, round(100 * tot / 240)), hist={str(k): [round(x, 1) for x in v] for k, v in sorted(h.items())})
+    d.update(detalle(i, lo, hi, med, h))
     if mejor:
         d["mejor"] = dict(a=nota(mejor[1]), b=nota(mejor[1] + 4), n=mejor[1], pct=round(mejor[0] * 100))
         if peor[1] != mejor[1] and mejor[0] - peor[0] > .12:

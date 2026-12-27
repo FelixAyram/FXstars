@@ -86,9 +86,21 @@ function pantallas(L, x0, x1, alto, AT, gr) {
   const fin = (ns, i) => ns[i + 1] ? Math.max(ns[i].s + .02, Math.min(ns[i].e, ns[i + 1].s)) : ns[i].e;
   /* texto corrido y, para cada momento, hasta dónde va pintado. Los tiempos salen de cuándo empieza cada palabra (o sílaba, si la partitura
      la trae medida): que la nota cambie en el medio de una palabra no quiere decir que ahí empiece otra sílaba */
+  /* la palabra siempre entera y, si se sostiene, un ~ por cada vez que cambia la nota: «all~~~». Cada ~ se pinta cuando toca */
+  const sostiene = ns => {
+    const o = []; for (let i = 0; i < ns.length;) {
+      let k = i + 1; while (k < ns.length && !ns[k].ini && !/\s$/.test(ns[k - 1].x || "")) k++; const gr = ns.slice(i, k), es = n => /^\s*~/.test(n.x || ""), fi = /\s$/.test(gr[gr.length - 1].x || "") ? " " : ""; i = k;
+      if (!gr.some(n => pal(n)) || es(gr[0])) { gr.forEach(n => o.push({ ...n, x: (n.x || "").replace(/~/g, "") })); continue }
+      const t = [], c = []; gr.forEach(n => { const x = (n.x || "").replace(/~/g, "").trim(); if (es(n) || !x) { if (x) { t[t.length - 1].x += x; c.length = 0 } c.push(n) } else { if (c.length) t[t.length - 1].e = c[c.length - 1].e; c.length = 0; t.push({ ...n, x }) } });
+      /* «~ll»: la consonante del final ya está en la palabra; las notas de antes siguen contando */
+      const u = t[t.length - 1], j = gr.findIndex(n => n.s === u.s), co = gr.slice(j + 1), dur = gr[gr.length - 1].e - u.s; let q = dur >= .8 ? co : [], so = "";
+      if (!q.length && dur >= 1.1) { const m = u.s + dur * .45; q = [{ ...u, ini: 0, s: m, e: u.s + dur }]; u.e = m } else if (!q.length && co.length) u.e = co[co.length - 1].e;
+      if (q.length > 6) q = [...q.slice(0, 5), { ...q[5], e: q[q.length - 1].e }]; if (q.length) { const m = u.x.match(/[^\p{L}\d'’]+$/u); if (m && m[0].length < u.x.length) { so = m[0]; u.x = u.x.slice(0, -so.length) } }
+      o.push(...t, ...q.map((n, a) => ({ ...n, ini: 0, x: "~" + (a === q.length - 1 ? so + fi : "") }))); if (!q.length) o[o.length - 1].x += fi;
+    } return o };
   const linea = ns => {
-    let s = "", med = false; const p = []; ns.forEach((n, i) => { let x = (n.x || "").replace(/\s+/g, " "); const an = ns[i - 1], fi = /\s$/.test(x), sig = an && !n.ini && !/\s$/.test(an.x || ""), tild = x.includes("~"); if (n.ini && s) s = s.trimEnd() + "   "; if (!S.partir) x = x.replace(/~/g, ""); else if (tild) { x = "~" + (fi ? " " : ""); if (fi && s && !/~~~$/.test(s)) x = "~ "; else if (/~~~$/.test(s)) x = fi ? " " : "" } else if (sig && /[\p{L}~']$/u.test(s) && /^[\p{L}]/u.test(x)) s += "-"; if (!s) x = x.trimStart(); if (n.x0) med = true; else if (!sig) med = false;
-      const u = p[p.length - 1], sigue = u && (tild || sig && med); if (!x.trim()) { if (u) u.e = fin(ns, i); if (x && !/\s$/.test(s)) s += " "; return } const a = g.measureText(s).width / 100; s += x; const b = g.measureText(s.trimEnd()).width / 100; if (sigue) { u.e = fin(ns, i); u.b = b } else p.push({ s: n.s, e: fin(ns, i), a, b }) }); s = s.trim();
+    if (!S.partir) ns = sostiene(ns); let s = "", med = false; const p = []; ns.forEach((n, i) => { let x = (n.x || "").replace(/\s+/g, " "); const an = ns[i - 1], fi = /\s$/.test(x), sig = an && !n.ini && !/\s$/.test(an.x || ""), tild = x.includes("~"); if (n.ini && s) s = s.trimEnd() + "   "; if (!S.partir) { } else if (tild) { x = "~" + (fi ? " " : ""); if (fi && s && !/~~~$/.test(s)) x = "~ "; else if (/~~~$/.test(s)) x = fi ? " " : "" } else if (sig && /[\p{L}~']$/u.test(s) && /^[\p{L}]/u.test(x)) s += "-"; if (!s) x = x.trimStart(); if (n.x0) med = true; else if (!sig) med = false;
+      const u = p[p.length - 1], sigue = u && (S.partir && tild || sig && !tild && med); if (!x.trim()) { if (u) u.e = fin(ns, i); if (x && !/\s$/.test(s)) s += " "; return } const a = g.measureText(s).width / 100; s += x; const b = g.measureText(s.trimEnd()).width / 100; if (sigue) { u.e = fin(ns, i); u.b = b } else p.push({ s: n.s, e: fin(ns, i), a, b }) }); s = s.trim();
     const k = [], mete = (t, a) => { const u = k[k.length - 1]; if (u && t <= u[0] + .004) { u[1] = Math.max(u[1], a); return } k.push([t, u ? Math.max(u[1], a) : a]) };
     p.forEach((q, i) => { const sg = p[i + 1]; mete(q.s, q.a); const e = Math.max(q.e, q.s + Math.min(.4, (q.b - q.a) * .11)); if (!sg) mete(e, q.b); else if (sg.s - e > .4) { mete(e, q.b); mete(sg.s, sg.a) } });
     /* curva monótona (Fritsch-Carlson): pasa justo por cada comienzo de palabra y cambia de velocidad de a poco */
