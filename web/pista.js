@@ -145,10 +145,10 @@ function lane(L, y, H, ley, t, T, junta) {
     if (!sin) { const s = paso(n.p + L.oct); g.strokeStyle = "#f8e6c070"; g.lineWidth = 2; g.beginPath(); for (let a = 35; a > s - .3; a -= 2) { g.moveTo(x - 6, yp(a)); g.lineTo(x + w + 6, yp(a)) } for (let a = 47; a < s + .3; a += 2) { g.moveTo(x - 6, yp(a)); g.lineTo(x + w + 6, yp(a)) } g.stroke() }
     /* la columna une el rectángulo con su sílaba */
     if (ley) { g.fillStyle = cur ? "#fff4cf38" : "#fdf6e60d"; g.fillRect(x, yy + hh, w, y + Hp - yy - hh) }
-    g.globalAlpha = sin ? .5 : 1; rr(x, yy, w, hh, hh * .32); g.fillStyle = TINTA; g.save(); g.translate(2, 4); g.fill(); g.restore(); g.fillStyle = col(n); g.fill();
+    g.globalAlpha = sin ? .5 : 1; rr(x, yy, w, hh, Math.min(hh * .5, w / 2)); g.fillStyle = TINTA; g.save(); g.translate(2, 4); g.fill(); g.restore(); g.fillStyle = col(n); g.fill(); if (w > hh * .5) { g.fillStyle = "#5e1a3c26"; rr(x + 2, yy + hh * .64, w - 4, hh * .34, Math.min(hh * .17, w / 2 - 2)); g.fill(); g.fillStyle = "#ffffff8c"; rr(x + hh * .22, yy + hh * .13, w - hh * .44, hh * .2, Math.min(hh * .1, w / 2 - hh * .22)); g.fill() }
     if (n.q && !past) { g.save(); g.clip(); g.strokeStyle = "#6b452850"; g.lineWidth = 3; g.beginPath(); for (let a = -hh; a < w; a += 12) { g.moveTo(x + a, yy + hh); g.lineTo(x + a + hh, yy) } g.stroke(); g.restore() }
     if (gold && !past) { g.save(); g.clip(); g.fillStyle = "#fffb"; const u = (T / 5 + x) % 260; g.beginPath(); g.moveTo(x + u, yy); g.lineTo(x + u + 22, yy); g.lineTo(x + u + 4, yy + hh); g.lineTo(x + u - 18, yy + hh); g.fill(); g.restore() }
-    rr(x, yy, w, hh, hh * .32); g.lineWidth = cur ? 5 : 2.5; g.strokeStyle = cur ? "#fff" : TINTA; g.stroke(); g.globalAlpha = 1;
+    rr(x, yy, w, hh, Math.min(hh * .5, w / 2)); g.lineWidth = cur ? 5 : 2.5; g.strokeStyle = cur ? "#fff" : TINTA; g.stroke(); g.globalAlpha = 1;
     if (!sin) { const nm = (gold && !past ? "★ " : "") + nota12(n.p); if (nm !== nomAnt) { g.textAlign = "left"; texto(nm, x + 3, yy - 7, ARIAL(ch ? 13 : 20), gold && !past ? "#ffd766" : "#fff") } nomAnt = nm }
   }
   /* la letra: quieta, grande, cada sílaba debajo de su rectángulo */

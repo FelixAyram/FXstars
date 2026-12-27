@@ -100,6 +100,7 @@ def main():
         if os.name == "nt":                         # ícono propio en la barra de tareas
             import ctypes
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("fstars.karaoke")
+        os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = "--autoplay-policy=no-user-gesture-required"      # la música de entrada suena sin esperar un clic
         win = webview.create_window("Canto de Hadas", url, js_api=Api(), width=1360, height=820, min_size=(960, 640), background_color="#f4ecd8")
 
         def entrar(pagina):

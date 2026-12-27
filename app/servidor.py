@@ -966,7 +966,7 @@ class App:
     async def r_index(self, r):
         if MOVIL and r.query.get("k") != self.token:      # en el celular otras apps también ven este puerto
             raise web.HTTPForbidden()
-        t = open(os.path.join(HERE, "web", "index.html"), encoding="utf8").read().replace("%TOKEN%", self.token).replace("%CLASE%", "movil " if MOVIL else "")
+        t = open(os.path.join(HERE, "web", "index.html"), encoding="utf8").read().replace("%TOKEN%", self.token).replace("%CLASE%", ("movil " if MOVIL else "") + ("" if self.st.s["intro"] else "sinintro "))
         return web.Response(text=t, content_type="text/html", headers={"Cache-Control": "no-store"})
 
     @web.middleware

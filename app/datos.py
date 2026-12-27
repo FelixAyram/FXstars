@@ -30,7 +30,7 @@ def base_settings():
                 mix=dict(song=.8, master=.9, vocal=.15, rev_size=.5, rev_damp=.35, del_time=.28, del_fb=.3),
                 offs=[0, 0], level="normal", duet="duelo", quality=720, dim=.3, bleed=True, folders=[],
                 favs=[], usdb_user="", usdb_pw="", yt="", auto=True, cache_gb=4, record=True, first=True, spkvoz=False, skip=True, calib=[None, None],
-                turnos=False, grupo=[], saltar=False, corte=True, fx=.7, margen=[-9, -9], carpetas=[])
+                turnos=False, grupo=[], saltar=False, corte=True, fx=.7, musica=.35, botones=.6, intro=True, margen=[-9, -9], carpetas=[])
 
 
 class Store:

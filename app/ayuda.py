@@ -80,7 +80,7 @@ def _n(x):
 # ajustes que se pueden pedir por escrito: palabras, nombre, (dónde, clave), mínimo, máximo
 PERILLAS = [(r"reverb|eco de mi voz|estadio", "la reverb", ("voice", "reverb"), 0, 1), (r"autotune", "el autotune", ("voice", "tune"), 0, 1),
             (r"voz original|voz del cantante", "la voz original", ("mix", "vocal"), 0, 1), (r"volumen general|volumen de todo", "el volumen general", ("mix", "master"), 0, 1.2),
-            (r"musica|cancion", "la música", ("mix", "song"), 0, 1.2), (r"mi voz|escucharme", "tu voz en los auriculares", ("voice", "monitor"), 0, 1.5),
+            (r"musica de(l)? (menu|fondo|inicio)", "la música del menú", (None, "musica"), 0, 1), (r"botones", "los sonidos de los botones", (None, "botones"), 0, 1), (r"musica|cancion", "la música", ("mix", "song"), 0, 1.2), (r"mi voz|escucharme", "tu voz en los auriculares", ("voice", "monitor"), 0, 1.5),
             (r"sonidos|aplausos|grillos|efectos de sonido", "los sonidos", (None, "fx"), 0, 1)]
 LLAVES = [(r"sal(tar|te|tear).*(sola?|automatic)|sola?.*salt", "saltar", "Saltar sola las partes sin letra"), (r"graba", "record", "Grabar cada actuación"), (r"actualiza", "auto", "Actualizar sola"),
           (r"terminar.*letra|cortar.*final", "corte", "Terminar cuando se acaba la letra")]
