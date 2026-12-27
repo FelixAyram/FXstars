@@ -1,6 +1,6 @@
 <p align="center"><img src="web/icono.png" width="128" alt=""></p>
 
-# Canto de Hadas
+# FXstars
 
 (antes, Karaoke Fstars)
 

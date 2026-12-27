@@ -1,6 +1,6 @@
 ## Novedades
 
-**Karaoke Fstars ahora se llama Canto de Hadas**, con un bosque nuevo, otro ícono y Melisa, el hada que ayuda.
+**Karaoke Fstars ahora se llama FXstars**, con un bosque nuevo, otro ícono y Melisa, el hada que ayuda.
 
 - **Letra quieta y clara:** el verso entero queda fijo, cada sílaba debajo de su nota, y se ve el verso que sigue.
 - **Tu voz es un gusanito** que ondula y cambia de color.

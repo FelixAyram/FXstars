@@ -15,7 +15,7 @@ R = {
     "poseid": ("Neko Desafinado", 2, "Se saltó veinte episodios de relleno para llegar acá.", "Esta ni siquiera es mi forma final.", "¡Nani?!"),
     "charly": ("Charly Garfield", 3, "Bigote bicolor, odia los lunes, ama el piano.", "Say no more. Y traé lasaña.", "Me tiré a la pileta y no había agua."),
     "fideo": ("Fito Fideos", 3, "Dos por cuatro y al dente.", "El amor después del ñoqui.", "Me pasé de cocción."),
-    "monada": ("La Monada Jiménez", 3, "Cuartetazo y rulos con vida propia.", "¡Quién se ha tomado todo el puntaje!", "Me la jugué toda, culiau."),
+    "monada": ("La Monada Jiménez", 3, "Cuartetazo y rulos con vida propia.", "¡Quién se ha tomado todo el puntaje!", "Me la jugué toda, compadre."),
     "tostada": ("Tini Tostada", 4, "Pop crocante, corazón de manteca.", "Miénteme y decime que ganaste.", "Me quemé los bordes."),
     "duko": ("Dúkolo", 4, "Autotune hasta para pedir pizza.", "She don't give a FA… sol, la, si.", "Se me cortó el autotune, bro."),
     "conejo": ("Bad Conejito", 4, "Orejas grandes, bajos más grandes.", "Yo ranqueo sola.", "Tití me preguntó y no supe qué decir."),
