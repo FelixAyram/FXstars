@@ -100,6 +100,7 @@ class App:
         ev = m["ev"]
         if ev == "t":
             self.pos, self.play = m["pos"], m["play"]
+            m["fr"] = [f for f in m["fr"] if abs(f[1] - m["pos"]) < 1.5]      # lo que quedó en el camino de antes de saltar no cuenta
             out = dict(ev="t", p=round(m["pos"], 3), on=m["play"], lv=[[round(x, 3) for x in l] for l in m["lv"]],
                        pk=round(m["pk"], 3), lat=m["lat"], xr=m["xr"], load=round(m["load"], 2))
             g = self.game
@@ -156,6 +157,8 @@ class App:
         elif ev == "rt":                         # el motor midió el retardo real con la música
             self.st.s["rt"][m["m"]] = round(m["ms"], 1)
             self.st.save()
+        elif ev in ("calt", "dormido"):
+            self.cast(m)
         elif ev == "mudo":
             self.cast(dict(ev="aviso", mal=m["fin"], msg="El micrófono no manda sonido. Desenchufalo y volvé a enchufarlo, o fijate que no lo esté usando otro programa."
                            if m["fin"] else "El micrófono está despertando: puede tardar unos segundos."))
@@ -612,22 +615,27 @@ class App:
             ya = [x["title"] for x in self.st.stats(p.pid)["canciones"]] if p.pid else []
             r["temas"] = catalogo.para(r["voz"]["voces"], ya + [s["title"]], 4, int(time.time() // 86400) + len(ya)) if r["voz"] else []
             res.append(r)
+        self.recpath = None
+        self.cast(dict(ev="result", res=res, song={k: s[k] for k in ("id", "title", "artist", "thumb", "src", "auto")}, nivel=c["level"],
+                       rank=self.st.ranking(s["id"])[:6], graba=bool(c["record"]), settings=self.pub()))
+        if c["record"]:                              # los puntos no esperan a que se arme la grabación
+            asyncio.ensure_future(self.grabacion(s))
+
+    async def grabacion(self, s):
         path = None
-        if c["record"]:
+        try:
             fn = re.sub(r'[<>:"/\\|?*]', "", f"{s['artist']} - {s['title']} {time.strftime('%Y-%m-%d %H.%M')}.{'m4a' if MOVIL else 'wav'}")
             path = os.path.join(REC, fn)
             w = self.wait("saved")
             self.eng("save", path=path)
-            try:
-                r = await asyncio.wait_for(w, 90 if MOVIL else 20)
-                if r["ok"] and not MOVIL:            # comprimida ocupa diez veces menos
-                    path = await self.loop.run_in_executor(self.pool, yt.comprimir, path)
-                self.recpath = path if r["ok"] else None
-            except asyncio.TimeoutError:
-                self.recpath = None
-        self.cast(dict(ev="result", res=res, song={k: s[k] for k in ("id", "title", "artist", "thumb", "src", "auto")}, nivel=c["level"],
-                       rank=self.st.ranking(s["id"])[:6], rec=os.path.basename(path) if self.recpath and path else None,
-                       recurl=f"/grabacion?k={self.token}&t={int(time.time())}" if self.recpath else None, settings=self.pub()))
+            r = await asyncio.wait_for(w, 90)
+            if r["ok"] and not MOVIL:                # comprimida ocupa diez veces menos
+                path = await self.loop.run_in_executor(self.pool, yt.comprimir, path)
+            self.recpath = path if r["ok"] else None
+        except Exception:
+            traceback.print_exc()
+        self.cast(dict(ev="grab", id=s["id"], rec=os.path.basename(path) if self.recpath and path else None,
+                       recurl=f"/grabacion?k={self.token}&t={int(time.time())}" if self.recpath else None))
 
     async def transpose(self, k):
         s = self.song
@@ -797,7 +805,8 @@ class App:
             self.apply_audio(True)
         elif c == "cal":
             mu = await asyncio.to_thread(self.muestra) if m.get("full") and not MOVIL else None
-            self.cast(dict(ev="calt", tc=calibrar.T_CANTO if mu else 0))
+            if MOVIL:
+                self.cast(dict(ev="calt", tc=0))
             self.eng("cal", m=int(m["m"]), full=bool(m.get("full")), muestra=mu)
         elif c == "calx":
             self.eng("calx")
@@ -918,13 +927,35 @@ class App:
             self.busq[q] = b
             while len(self.busq) > 8:
                 self.busq.pop(next(iter(self.busq)))
-            res, mas = await self.loop.run_in_executor(self.pool, b.pagina, p)
-            res = [dict(v) for v in res]
+            async def discos():
+                if p or r.query.get("disco") == "0":
+                    return []
+                try:
+                    return await asyncio.wait_for(self.loop.run_in_executor(self.pool, yt.albumes, q), 7)
+                except Exception:                    # sin discos se sigue con los videos de siempre
+                    return []
+            disc, (res, mas) = await asyncio.gather(discos(), self.loop.run_in_executor(self.pool, b.pagina, p))
+            ya = {v["id"] for v in disc}
+            res = [dict(v) for v in disc] + [dict(v) for v in res if v["id"] not in ya]
         for i, v in enumerate(res):
-            v["artist"], v["song"] = self.vistos[v["id"]] = textos.split_artist(v["title"], v["channel"])
+            v["artist"], v["song"] = self.vistos[v["id"]] = (v["artist"], v["song"]) if v.get("album") is not None else textos.split_artist(v["title"], v["channel"])
             f = self.ix.find(v["artist"], v["song"], v["id"], 1, .8)
             v["chart"] = bool(f)
             v["o"] = i + (0 if not MALOS.search(v["title"]) or MALOS.search(q) else 8) - (2 if v["chart"] else 0)
+        if r.query.get("usdb") and self.ix.usdb_cookie:      # con la cuenta de USDB también se pregunta allá
+            pares = {}
+            for v in res:
+                if not v["chart"]:
+                    pares.setdefault((textos.norm(v["artist"]), textos.norm(textos.strip_feat(v["song"]))), []).append(v)
+
+            async def mira(vs):
+                try:
+                    if await asyncio.wait_for(self.ix.usdb_find(self.http, vs[0]["artist"], vs[0]["song"]), 6):
+                        for v in vs:
+                            v["chart"] = True
+                except Exception:
+                    pass
+            await asyncio.gather(*(mira(x) for x in list(pares.values())[:8]))
         res.sort(key=lambda v: v["o"])
         charts = [dict(path=i["path"], artist=i["artist"], title=i["title"], id=i.get("id"), src=i["src"], cover=f"/cover/{i['id']}" if i.get("cover") and i.get("id") else None,
                        video=i.get("video")) for i in self.ix.search(q, 8)] if not p else []

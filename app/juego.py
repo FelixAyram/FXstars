@@ -200,6 +200,9 @@ class Player:
                     rank=next(n for k, n in RANGOS if s >= k))
 
 
+TOPE = 4.5                              # más que esto taparía a quien canta bajito
+
+
 class Game:
     """jug: [dict(pid, mic, who)] en orden. Varios pueden compartir micrófono: cada medición va a quien le toca."""
 
@@ -207,6 +210,8 @@ class Game:
         self.p = [Player(i, lines, level, auto, j["mic"], j["who"], j.get("pid")) for i, j in enumerate(jug)]
         self.gate, self.bleed, self.margen = gates, bleed, list(margen)
         self.db = [-120.0, -120.0]
+        self.vers = sorted((l["s"] - .5, l["e"] + .8) for l in lines)
+        self.cuela = [[], []]                # cuánto pasa del parlante, por encima de lo estimado, cuando nadie canta
         self.floor = [-60.0, -60.0]          # ruido de la habitación, medido en vivo
         self.t = 0.0
 
@@ -218,11 +223,20 @@ class Game:
         ps = [p for p in self.p if p.mic == i]
         if not ps:
             return None
+        gate = min(self.gate[i], -58.0) if self.margen[i] > -9 else self.gate[i]     # la compuerta es para lo que se oye: con parlantes decide lo aprendido
         fl = self.floor[i]
-        self.floor[i] = min(self.gate[i] + 3, max(-85.0, fl + (.12 * (db - fl) if db < fl else .004)))      # con tope: cantar sin pausas no es ruido
-        act = db > max(self.gate[i], self.floor[i] + 9) and (clar > CLARA or db > self.floor[i] + 20)
-        if len(f) > 5 and db < f[5] + self.margen[i]:       # es la música que vuelve por el parlante, no una voz
-            act = False
+        self.floor[i] = min(gate + 3, max(-85.0, fl + (.12 * (db - fl) if db < fl else .004)))      # con tope: cantar sin pausas no es ruido
+        act = db > max(gate, self.floor[i] + 9) and (clar > CLARA or db > self.floor[i] + 20)
+        if len(f) > 5 and self.margen[i] > -9 and f[5] > -80:       # es la música que vuelve por el parlante, no una voz
+            c = self.cuela[i]
+            if not any(a < t < b for a, b in self.vers):
+                c.append(db - f[5])
+                del c[:-400]
+            m = self.margen[i]
+            if len(c) > 60:                                 # aprendido en este tema: el cuarto y el volumen cambian
+                m = max(m, min(TOPE, sorted(c)[int(len(c) * .9)] + 1))
+            if db < f[5] + m:
+                act = False
         if clar < CLARA:
             midi = 0.0
         # si el otro canta mucho más fuerte, lo que entra acá es su voz filtrándose

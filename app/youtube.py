@@ -3,10 +3,12 @@ import glob
 import itertools
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
 import time
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import sys
@@ -64,6 +66,43 @@ def _cantable(e):
 def _ficha(e):
     return dict(id=e["id"], title=e.get("title") or "", channel=e.get("channel") or e.get("uploader") or "",
                 dur=e["duration"], views=e.get("view_count") or 0, thumb=f"https://i.ytimg.com/vi/{e['id']}/mqdefault.jpg")
+
+
+def _busca(o, k):
+    if isinstance(o, dict):
+        for a, b in o.items():
+            if a == k:
+                yield b
+            yield from _busca(b, k)
+    elif isinstance(o, list):
+        for b in o:
+            yield from _busca(b, k)
+
+
+def albumes(q):
+    """Las canciones como salieron en el disco (YouTube Music), con artista, álbum y tapa."""
+    b = {"context": {"client": {"clientName": "WEB_REMIX", "clientVersion": "1.20251201.01.00", "hl": "es"}}, "query": q, "params": "EgWKAQIIAWoKEAkQBRAKEAMQBA=="}
+    r = urllib.request.Request("https://music.youtube.com/youtubei/v1/search", json.dumps(b).encode(), {
+        "Content-Type": "application/json", "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Origin": "https://music.youtube.com"})
+    with urllib.request.urlopen(r, timeout=6) as h:
+        d = json.loads(h.read())
+    out = []
+    for x in _busca(d, "musicResponsiveListItemRenderer"):
+        try:
+            col = [[t.get("text", "") for t in c["musicResponsiveListItemFlexColumnRenderer"]["text"].get("runs", [])] for c in x["flexColumns"]]
+            inf = [p.strip() for p in "".join(col[1]).split(" • ")]
+            if not re.fullmatch(r"\d+(:\d\d)+", inf[-1]):
+                continue
+            dur = 0
+            for p in inf[-1].split(":"):
+                dur = dur * 60 + int(p)
+            vid, tapa = next(_busca(x, "videoId"), None), next(_busca(x, "thumbnails"))[-1]["url"]
+            if vid and 45 < dur < 1200 and vid not in [v["id"] for v in out]:
+                out.append(dict(id=vid, title=col[0][0], channel=inf[0], artist=inf[0], song=col[0][0], album=inf[1] if len(inf) > 2 else "", dur=dur, views=0,
+                                thumb=re.sub(r"=w\d+-h\d+", "=w400-h400", tapa)))
+        except (KeyError, IndexError, StopIteration, ValueError):
+            pass
+    return out
 
 
 class Busqueda:

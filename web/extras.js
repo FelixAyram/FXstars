@@ -13,6 +13,7 @@ $("#logo").innerHTML = LOGO; $$("#tabs i").forEach(i => i.append(KW(i.dataset.k)
 /* ---------- filtros de búsqueda ---------- */
 const plano = s => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\w\s]/g, " ").replace(/\s+/g, " ").trim();
 const FIL = {
+  pide: () => ({ ...(["", "album", "vivo", "cover"].includes(FIL.tipo) ? {} : { disco: 0 }), ...(FIL.chart ? { usdb: 1 } : {}) }),
   tipo: "", dur: "", chart: false, exacta: false, mas: () => ({ vivo: " en vivo", cover: " cover", karaoke: " karaoke", letra: " letra", oficial: " video oficial" }[FIL.tipo] || ""),
   pasa(v, q) {
     const t = plano(v.title), d = v.dur || 0, vivo = /\b(live|en vivo|vivo|concierto|unplugged|session|sesion|ao vivo)\b/.test(t), cov = /\b(cover|version de|tributo)\b/.test(t), kar = /\b(karaoke|instrumental|pista)\b/.test(t);
@@ -22,8 +23,8 @@ const FIL = {
   },
   dibuja() {
     const c = (k, v, t) => h("button", { type: "button", c: FIL[k] === v ? "on" : "", onclick: () => { FIL[k] = typeof v === "boolean" ? !FIL[k] : v; FIL.dibuja(); search() } }, t);
-    $("#fil").replaceChildren(h("div", { c: "chips" }, [["", "Todo"], ["oficial", "🎬 Original"], ["letra", "📝 Con letra"], ["vivo", "🎪 En vivo"], ["cover", "🎭 Covers"], ["karaoke", "🎙️ Pistas"]].map(([v, t]) => c("tipo", v, t))), h("div", { c: "chips" }, [["", "Cualquier duración"], ["c", "Menos de 3 min"], ["m", "3 a 5 min"], ["l", "Más de 5 min"]].map(([v, t]) => c("dur", v, t)), c("chart", FIL.chart ? true : false, "★ Con partitura"), c("exacta", FIL.exacta ? true : false, "🎯 Coincidencia exacta")));
-    const l = $$("#fil .chips:last-child button"); l[4].className = FIL.chart ? "on" : ""; l[5].className = FIL.exacta ? "on" : "";
+    $("#fil").replaceChildren(h("div", { c: "chips" }, [["", "Todo"], ["album", "💿 Álbum"], ["oficial", "🎬 Original"], ["letra", "📝 Con letra"], ["vivo", "🎪 En vivo"], ["cover", "🎭 Covers"], ["karaoke", "🎙️ Pistas"]].map(([v, t]) => c("tipo", v, t)), c("chart", FIL.chart ? true : false, "★ Solo con formato USDB")), h("div", { c: "chips" }, [["", "Cualquier duración"], ["c", "Menos de 3 min"], ["m", "3 a 5 min"], ["l", "Más de 5 min"]].map(([v, t]) => c("dur", v, t)), c("exacta", FIL.exacta ? true : false, "🎯 Coincidencia exacta")));
+    const l = $$("#fil .chips:last-child button"); l[4].className = FIL.exacta ? "on" : ""; [...$$("#fil .chips:first-child button")].pop().className = "usdb" + (FIL.chart ? " on" : "");
   }
 };
 FIL.dibuja();
@@ -72,7 +73,7 @@ function turnos() {
 }
 
 /* ---------- análisis ---------- */
-const GR = [["Sin cantar", "#b9ae97"], ["Lejos", "#d8586c"], ["Cerca", "#eba04a"], ["Bien", "#b5d38a"], ["Clavadas", "#6da858"]];
+const GR = [["Sin cantar", "#dcd3c0"], ["Lejos", "#eda3b0"], ["Cerca", "#f6c98d"], ["Bien", "#d3e2b0"], ["Clavadas", "#9ccf92"]];
 const notasB = n => { const t = n.reduce((a, b) => a + b, 0); return t ? h("div", { c: "nb" }, h("div", {}, n.map((x, i) => x ? h("i", { style: `flex:${x};background:${GR[i][1]}`, title: `${GR[i][0]}: ${x}` }) : null)), h("p", {}, n.map((x, i) => h("span", {}, h("u", { style: `background:${GR[i][1]}` }), `${GR[i][0]} ${num(x)}`)))) : null };
 function vozPanel(v, p) {
   if (!v) return h("div", { c: "panel" }, h("h3", {}, " Tu voz"), h("p", {}, "Con una o dos canciones enteras te digo qué tipo de voz tenés, en qué notas afinás mejor y qué temas te quedan."));
@@ -113,12 +114,12 @@ function result(m) {
   R.hidden = false; R.scrollTop = 0; $("#pause").hidden = true; $("#mix").hidden = true; $("#skip").hidden = true; R.className = ok ? "gana" : "pierde"; SND.redoble(1.6); clearTimeout(result.t); result.t = setTimeout(() => { if (R.hidden) return; R.classList.add("ya"); SND.fin(ok, est) }, 1750); HUEVO.final(m, ok);
   R.replaceChildren(h("div", { c: "conf", "aria-hidden": "true" }, Array.from({ length: ok ? 46 : 14 }, (_, i) => h("i", { style: `left:${(i * 53) % 100}%;animation-delay:${(i * 137 % 2600) / 1000}s;--g:${i % 2 ? 1 : -1};`  }, uno(ok ? ["🌸", "🌼", "🦋", "✨"] : ["🍂", "🦗", "💧"])))),
     h("div", { c: "cab" }, hada(ok ? "fiesta" : "triste"), h("div", {}, h("div", { c: "bum" }, h("b", {}, n > 1 ? (gs.length > 1 ? "¡EMPATE!" : `¡GANA ${pf(gs[0]).name.toUpperCase()}!`) : tt), h("span", {}, kk)), h("p", {}, `${m.song.title} · ${m.song.artist}`), h("p", { c: "min" }, `${nv.icono} ${nv.nombre}: se aprueba con ${num(m.res[0].pasa)} puntos`))),
-    h("div", { c: "foot" }, queue.length ? h("button", { c: "go", onclick: next }, `Siguiente: ${queue[0].song || queue[0].title}`) : null, h("button", { c: queue.length ? "" : "go", onclick: () => start(last) }, "Cantarla otra vez"), h("button", { onclick: quit }, "Elegir otra"), m.recurl ? h("audio", { controls: true, src: m.recurl, title: m.rec, onplay: () => { SND.parar(); send({ c: "pause" }) } }) : null),
+    h("div", { c: "foot" }, queue.length ? h("button", { c: "go", onclick: next }, `Siguiente: ${queue[0].song || queue[0].title}`) : null, h("button", { c: queue.length ? "" : "go", onclick: () => start(last) }, "Cantarla otra vez"), h("button", { onclick: quit }, "Elegir otra"), m.graba ? h("div", { id: "grab", "data-id": m.song.id, role: "status" }, "Guardando tu grabación…") : null),
     h("div", { c: "who" }, m.res.map(r => { const p = pf(r), el = h("div", { c: "n" }, "0"), t0 = performance.now(), f = () => { const a = Math.min(1, (performance.now() - t0) / 1700); el.textContent = num(r.score * (1 - Math.pow(1 - a, 3))); if (a < 1) requestAnimationFrame(f) }; f();
       return h("div", { c: "sc", style: `--c:${p.color}` }, h("div", { c: "sello " + (r.ok ? "si" : "no") }, r.ok ? "APROBADO" : "NO PASÓ"), h("b", {}, `${p.icon} ${p.name}`), el, h("div", { c: "stars", title: r.stars + " de 5" }, "★".repeat(r.stars), h("s", {}, "★".repeat(5 - r.stars))), h("div", { c: "rk" }, r.rank, " ", r.record && r.score ? h("span", { c: "new" }, r.prev == null ? "Primer puntaje" : "Récord nuevo") : null, r.ok ? null : h("small", {}, ` Te faltaron ${num(r.pasa - r.score)}`)), notasB(r.notas),
         h("dl", {}, [["Afinación", r.acc + " %"], ["Cantaste", r.sang + " % de las notas"], ["Mejor racha", `${r.racha} notas · ${r.combo} ${r.combo === 1 ? "verso" : "versos"}`], ["Versos perfectos", `${r.perfect} de ${r.lines}`], ["Notas doradas", `${r.gold} de ${r.golds}`], r.xp ? ["Experiencia", "+" + r.xp] : null].filter(Boolean).map(([a, b]) => [h("dt", {}, a), h("dd", {}, b)])),
         h("h4", {}, "Consejos"), h("ul", { c: "cons" }, r.consejos.map(c => h("li", {}, h("i", {}, c.i), c.t)))) }), ),
     h("div", { c: "cols" }, m.res.map(r => vozPanel(r.voz, pf(r)))), ...m.res.filter(r => r.temas.length).slice(0, 2).map(r => h("div", {}, h("h3", {}, `🎯 Para la voz de ${pf(r).name}`), h("div", { c: "posters" }, r.temas.map(temaC)))),
-    ...m.rank.length ? [h("h3", {}, "🏆 Mejores en este tema"), h("table", {}, m.rank.filter(x => x.v > 1).map((x, i) => { const p = S.profiles.find(q => q.id === x.profile); return h("tr", {}, h("td", {}, i + 1), h("td", {}, p ? p.icon + " " + p.name : "Perfil borrado"), h("td", {}, h("b", {}, num(x.score))), h("td", {}, (S.niveles[x.level] || {}).nombre || "")) }))] : [], m.rec ? h("p", { c: "min" }, `Grabación: ${m.rec}`) : "");
+    ...m.rank.length ? [h("h3", {}, "🏆 Mejores en este tema"), h("table", {}, m.rank.filter(x => x.v > 1).map((x, i) => { const p = S.profiles.find(q => q.id === x.profile); return h("tr", {}, h("td", {}, i + 1), h("td", {}, p ? p.icon + " " + p.name : "Perfil borrado"), h("td", {}, h("b", {}, num(x.score))), h("td", {}, (S.niveles[x.level] || {}).nombre || "")) }))] : []);
 }
 connect();

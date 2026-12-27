@@ -18,8 +18,15 @@ NIVELES = {k: dict(icono=a, nombre=b, texto=c, pasa=LEVELS[k][3]) for k, (a, b, 
 XP = dict(calentar=.6, facil=.8, normal=1, dificil=1.3, experto=1.6)
 PUNTAJE = 2                                 # versión de las reglas: los récords no se mezclan con los de reglas viejas
 
-COLORS = ["#ffb020", "#26c6f9", "#ff5d73", "#5be38b", "#c79bff", "#ff8a3d", "#f4f1de", "#38e0c8"]
+COLORS = ["#a9c58f", "#f2b8c6", "#f3d58a", "#a9cfe8", "#c9b8e6", "#f4bfa0", "#e8d7b5", "#9fd3c3",
+          "#8fb58a", "#c7d99a", "#dbe8b8", "#7fa98f", "#e79db3", "#f7d3da", "#d98fa6", "#e6b3d2",
+          "#f8e6a8", "#e9c46f", "#f0a98c", "#d9a98a", "#c6a488", "#8fb9dc", "#b9d9e6", "#a99ad6",
+          "#d8cdf0", "#b7c4e8", "#8fc7c9", "#c9e4d6", "#f6e3cf", "#b8ad96"]
+VIEJOS = {"#ffb020": "#f3d58a", "#26c6f9": "#a9cfe8", "#ff5d73": "#f2b8c6", "#5be38b": "#a9c58f",      # la paleta fuerte de antes
+          "#c79bff": "#c9b8e6", "#ff8a3d": "#f4bfa0", "#f4f1de": "#e8d7b5", "#38e0c8": "#9fd3c3"}
 MIC = {"dev": None, "chan": 0}
+GUSTOS = dict(gorro=("antenas", "flores", "hongo", "corona", "monio", "orejas", "nada"), cuerpo=("lunares", "rayas", "liso"),
+              letra=("chica", "normal", "grande"), nivel=("", *NIVELES))
 
 
 def base_settings():
@@ -30,7 +37,7 @@ def base_settings():
                 mix=dict(song=.8, master=.9, vocal=.15, rev_size=.5, rev_damp=.35, del_time=.28, del_fb=.3),
                 offs=[0, 0], level="normal", duet="duelo", quality=720, dim=.3, bleed=True, folders=[],
                 favs=[], usdb_user="", usdb_pw="", yt="", auto=True, cache_gb=4, record=True, first=True, spkvoz=False, skip=True, calib=[None, None],
-                turnos=False, grupo=[], saltar=False, corte=True, fx=.7, musica=.35, botones=.6, intro=True, estilo="manuscrito", margen=[-9, -9], carpetas=[])
+                turnos=False, grupo=[], saltar=False, corte=True, fx=.7, musica=.35, botones=.6, intro=True, estilo="pradera", pastel=True, margen=[-9, -9], carpetas=[])
 
 
 class Store:
@@ -45,8 +52,16 @@ class Store:
                     self.s[k].update(v)
                 else:
                     self.s[k] = v
+            if not d.get("pastel"):                  # una sola vez: el estilo nuevo y los colores suaves
+                self.s["estilo"] = "pradera"
+                for p in self.s["profiles"]:
+                    p["color"] = VIEJOS.get(p["color"], p["color"])
             if not isinstance(self.s["rt"], list):
                 self.s["rt"] = [0, 0]
+            for i, c in enumerate(self.s["calib"]):  # calibrado con el micrófono dormido: midió silencio puro y abrió todo
+                if c and (c.get("snr") or 0) > 85:
+                    self.s["voice"][i].update(gain=3.0, gate_db=-46.0, denoise=.2, eq_low=0.0, eq_mid=1.0, eq_high=2.0, hpf=90.0, aec_supp=.4)
+                    self.s["calib"][i] = None
         except FileNotFoundError:
             pass
         except ValueError:                       # archivo dañado: se guarda aparte
@@ -87,6 +102,13 @@ class Store:
             p["icon"] = str(m["icon"]).strip()[:16]
         if re.fullmatch(r"#[0-9a-fA-F]{6}", str(m.get("color"))):
             p["color"] = m["color"]
+        for k, v in GUSTOS.items():
+            if m.get(k) in v:
+                p[k] = m[k]
+        if "lema" in m:
+            p["lema"] = " ".join(str(m["lema"]).split())[:60]
+        if "efecto" in m:
+            p["efecto"] = str(m["efecto"])[:24]
         self.save()
 
     def examen(self, pid, notas):

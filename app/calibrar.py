@@ -156,6 +156,10 @@ def analizar(ruido, eco, voz, ch, at):
     seg = pegadas[:-2] & pegadas[1:-1] & pegadas[2:]
     r["recorte"] = float(seg.mean() * 100) if top > .5 else 0.0
     r["snr"] = r["voz"] - r["ruido"]
+    if r["snr"] > 85:                                      # ningún cuarto es tan callado: el micrófono todavía dormía
+        r["ruido"] = r["voz"] - 40
+        r["snr"] = 40.0
+        r["dormido"] = True
     E = espectros(voz)
     e = db(E[:, (FR > 100) & (FR < 8000)].mean(1))
     P = np.maximum(E[e > np.percentile(e, 60)].mean(0) - R, 1e-14)

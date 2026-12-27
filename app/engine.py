@@ -347,6 +347,7 @@ class Engine:
         self.hw += B
 
     dtail = 0
+    ncal = 0                                # cuántas calibraciones se pidieron o cancelaron
     demo = bool(os.environ.get("KARAOKE_DEMO"))
     fph = [0.0, 0.0]
 
@@ -531,7 +532,23 @@ class Engine:
             return self.tell(ev="cal", ok=False, m=m, full=full, msg="Primero elegí un micrófono y una salida.")
         sig, at, ch, tc = calibrar.senal(full, muestra)
         self.playing = False
+        self.ncal = n = self.ncal + 1
+        if full and not self.despierto(m):           # dormido manda silencio puro y arruina la medición del ruido
+            self.tell(ev="dormido", m=m)
+            t = time.time()
+            while not self.despierto(m):
+                time.sleep(.2)
+                if self.ncal != n:
+                    return
+                if time.time() - t > 40:
+                    return self.tell(ev="cal", ok=False, m=m, full=full, msg="El micrófono no manda sonido. Desenchufalo, volvé a enchufarlo y repetí la prueba.")
+            time.sleep(1)
+        self.tell(ev="calt", tc=tc)
         self.cal = {"m": m, "sig": sig, "at": at, "ch": ch, "pos": 0, "rec": [], "full": full, "tc": tc}
+
+    def despierto(self, m):
+        k = np.arange(self.hw - FS // 2, self.hw)
+        return self.demo or float((np.abs(np.take(self.capt[m], k, mode="wrap")) > 1e-7).mean()) > .5
 
     def finish_cal(self, c):
         try:
@@ -611,23 +628,40 @@ class Engine:
         elif c == "rec":
             self.rec = dict(m=[], v=[], lat=[[], []], p=[None, None]) if m["on"] else None
         elif c == "save":
-            r, self.rec = self.rec, None
-            ok = bool(r and r["m"])
+            r, self.rec = self.rec, None            # aparte: armar la grabación tarda y no tiene que trabar lo demás
+            threading.Thread(target=self.guardar, args=(r, m["path"], dict(self.g)), daemon=True).start()
+        elif c == "calx":
+            self.cal = None
+            self.ncal += 1
+        elif c == "cal":
+            threading.Thread(target=self.start_cal, args=(m["m"], bool(m.get("full")), m.get("muestra")), daemon=True).start()
+        elif c == "quit":
+            self.stop_streams()
+            sys.exit(0)
+
+    def guardar(self, r, path, g):
+        ok = bool(r and r["m"])
+        try:
             if ok:
-                y = (np.clip(mix_rec(r, dict(self.g)), -1, 1) * 32767).astype("<i2")
-                with wave.open(m["path"], "wb") as w:
+                y = (np.clip(mix_rec(r, g), -1, 1) * 32767).astype("<i2")
+                with wave.open(path, "wb") as w:
                     w.setnchannels(2)
                     w.setsampwidth(2)
                     w.setframerate(FS)
                     w.writeframes(y.tobytes())
-            self.tell(ev="saved", path=m["path"], ok=ok)
-        elif c == "calx":
-            self.cal = None
-        elif c == "cal":
-            self.start_cal(m["m"], bool(m.get("full")), m.get("muestra"))
-        elif c == "quit":
-            self.stop_streams()
-            sys.exit(0)
+        except Exception:
+            ok = False
+            self.tell(ev="error", msg=traceback.format_exc())
+        self.tell(ev="saved", path=path, ok=ok)
+
+    def salida(self, i=0):
+        """Cuánto tarda en oírse lo que sale (muestras). Los mejoradores de sonido y el Bluetooth agregan demora que
+        Windows no cuenta: si el retardo está medido por parlante, se sabe la verdad."""
+        o = self.outlat * FS
+        for r, rt, v in zip(self.readers, self.rt, self.v):
+            if r and v.p[4] > 0 and 0 < rt < .5 * FS:
+                return max(o, rt - .02 * FS)         # lo que resta es la entrada del micrófono
+        return o
 
     def telemetry(self):
         while True:
@@ -635,7 +669,7 @@ class Engine:
             fr = []
             while self.frames:
                 fr.append(self.frames.popleft())
-            m = dict(ev="t", pos=max(0.0, (self.pos - self.outlat * FS) / FS), play=self.playing, fr=fr,
+            m = dict(ev="t", pos=max(0.0, (self.pos - self.salida()) / FS), play=self.playing, fr=fr,
                      lv=[[float(v.st[0]), float(v.st[1]), float(v.st[4]), float(v.st[10])] for v in self.v],
                      pk=float(self.pk), xr=self.xr, load=self.load,
                      lat=[round(self.lat(i) / FS * 1000, 1) if self.readers[i] else None for i in range(2)],
