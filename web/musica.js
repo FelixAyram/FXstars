@@ -94,7 +94,7 @@ const MUS = (() => {
 
 /* ---------- animación de entrada ---------- */
 const intro = (() => {
-  const el = $("#intro"); if (!el) return () => { }; if (document.body.classList.contains("sinintro")) { el.remove(); return () => { } }
+  const el = $("#intro"); if (!el) return () => { }; if (document.body.classList.contains("sinintro") || LUZ.lenta) { el.remove(); return () => { } }
   const NOM = "FXstars", MEL = [62, 65, 69, 74, 72, 74, 77, 76, 74, 77, 79, 81]; let fin = 0;
   const arma = () => { let k = 0; el.innerHTML = `<div class="cie"><div class="luna"></div>${Array.from({ length: 26 }, (_, i) => `<b style="left:${(i * 61 + 9) % 100}%;top:${(i * 37 + 5) % 78}%;animation-delay:${-(i * .37) % 3}s"></b>`).join("")}</div><div class="vue">${HADA()}</div><div class="cen"><div class="hal"></div><div class="lg">${LOGO}</div><h1>${[...NOM].map(c => c === " " ? "<i>&nbsp;</i>" : `<span style="--d:${(2.35 + k++ * .15).toFixed(2)}s">${c}</span>`).join("")}</h1><p>una voz, un bosque, una canción</p></div>${Array.from({ length: 30 }, (_, i) => `<u class="pe" style="left:${(i * 43 + 3) % 104 - 4}%;--z:${(.6 + i * 17 % 10 / 9).toFixed(2)};animation-duration:${(4.2 + i * 13 % 7 * .5).toFixed(1)}s;animation-delay:${(-(i * 29 % 40) / 10).toFixed(1)}s"></u>`).join("")}<small>Tocá para entrar</small>` };
   const cierra = () => { if (fin) return; fin = 1; el.classList.add("listo"); requestAnimationFrame(() => requestAnimationFrame(() => { el.classList.add("chau"); setTimeout(() => el.remove(), 950) })) };

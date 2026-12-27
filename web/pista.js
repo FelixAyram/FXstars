@@ -90,7 +90,7 @@ function pantallas(L, x0, x1, alto, AT, gr) {
   for (const p of gs) { p.v = A / Math.max(p.e - p.s, DURA * .8); p.xi = x0; p.c = p.r.flatMap(r => { r.f = Math.min(fM, AT / Math.max(r.an, .1)); return r.ns.map((m, i) => ({ n: m, r, x: x0 + (m.s - p.s) * p.v, w: (fin(r.ns, i) - m.s) * p.v, tx: pal(m) ? pal(m) + (r.ns[i + 1] && !r.ns[i + 1].ini && !/\s$/.test(m.x || "") && pal(r.ns[i + 1]) ? "-" : "") : /~/.test(m.x || "") ? "~" : "" })) });
     /* las barras finitas se pegan a la de al lado o toman un ancho que se pueda leer */
     const c = p.c, mn = Math.min(16, p.v * .16); for (let i = 0; i < c.length; i++) { const k = c[i], a = c[i - 1], b = c[i + 1]; if (k.w >= mn) continue; const pa = a && a.r === k.r && k.x - a.x - a.w < 5 && k.n.p != null && a.n.p != null && Math.abs(a.n.p - k.n.p) <= 2 && !k.tx.replace("~", ""), pb = b && b.r === k.r && b.x - k.x - k.w < 5 && k.n.p != null && b.n.p != null && Math.abs(b.n.p - k.n.p) <= 2 && !k.tx.replace("~", ""); if (pa) { a.w = k.x + k.w - a.x; c.splice(i--, 1) } else if (pb) { b.w += b.x - k.x; b.x = k.x; c.splice(i--, 1) } else { const iz = a ? a.x + a.w + 1 : k.x - mn, de = b ? b.x - 1 : k.x + mn, m = k.x + k.w / 2; let x = Math.max(iz, Math.min(m - mn / 2, de - mn)); const e = Math.min(de, x + mn); if (e - x > k.w) { k.x = x; k.w = e - x } } } }
-  L.nr = n; return L.pg = gs;
+  L.nr = n; L.re = !!L.pg; return L.pg = gs;
 }
 const cual = (pg, t) => { for (let i = 0; i < pg.length; i++) { const p = pg[i], q = pg[i + 1]; if (!q || t < Math.min(p.e + .5, Math.max(p.e, q.s - .9))) return i } return -1 };
 const donde = (p, t) => p.xi + Math.max(-.12, Math.min(t - p.s, p.e - p.s + .1)) * p.v;
@@ -115,6 +115,8 @@ function draw() {
   /* si los dos cantan lo mismo, la letra va una sola vez, abajo de todo */
   if (TOC.on) { pintaToc(t, T); if (S.modo === "tocar") { barra(t, T); return } }
   const amb = TOC.on, top = chica() ? 46 : 64, igual = lanes.length > 1 && lanes[0].lines.length === lanes[1].lines.length && lanes[0].lines.every((l, i) => l === lanes[1].lines[i]), nl = igual ? 1 : lanes.length, ley = amb ? 0 : clamp((HH - top - BAR.al) * (nl > 1 ? .28 : .45), chica() ? 130 : 180, 430), pen = ((HH - top - BAR.al) * (amb ? .42 : 1) - ley * nl) / lanes.length; let y = top; { const E = E0(); g.fillStyle = E.f0; g.fillRect(0, 0, W, top); }
+  /* celular acostado con dos: uno al lado del otro, apilados no entran */
+  if (lanes.length > 1 && !amb && HH < 560 && W > HH * 1.5) { const w0 = W, n = lanes.length, h = HH - top - BAR.al, le = clamp(h * .45, 130, 430); W = w0 / n; try { lanes.forEach((L, k) => { g.save(); g.beginPath(); g.rect(k * W, 0, W, HH); g.clip(); g.translate(k * W, 0); lane(L, top, h, le, t, T, false); g.restore() }) } finally { W = w0 } g.fillStyle = E0().bo; g.fillRect(W / 2 - 1, top, 2, h); return barra(t, T) }
   lanes.forEach((L, k) => { const h = pen + (!igual || k === lanes.length - 1 ? ley : 0); lane(L, y, h, h > pen + 1 ? ley : 0, t, T, igual); y += h }); barra(t, T);
 }
 /* responde al apoyar, no al soltar, y no se puede tocar dos veces */
@@ -188,8 +190,8 @@ const GROSOR = { calentar: 1.3, facil: 1.15, normal: 1, dificil: .84, experto: .
 const OSC = { [VERDE]: "#55783f", [NARANJA]: "#94651f", [ROJO]: "#a3574c" };
 function lane(L, y, H, ley, t, T, junta) {
   const E = E0(), CE = E.ce || (E.osc ? "#1f9ecb" : "#6fd6fb"), ch = chica(), Hp = H - ley, pie = ch ? 8 : 16, zf = clamp(Hp * .25 / 100, ch ? .56 : .6, 1), af = 100 * zf, cab = af + 14, q = (Hp - pie - cab) / (L.hi - L.lo), Y = m => y + Hp - pie - (paso(m + L.oct) - L.lo) * q, nh = clamp(q * 2.1 * (GROSOR[S.level] || 1), ch ? 15 : 22, ch ? 42 : 66), x0 = ch ? 46 : 112, x1 = W - (ch ? 12 : 46);
-  const alto = ley || clamp((HH - 64 - BAR.al) * .26, 170, 360), AT = Math.min(W - (ch ? 28 : 290), 1500), pg = pantallas(L, x0, x1, alto, AT, LETRA[pj(L.ks[0]).letra] || 1), i = cual(pg, t), p = pg[i];
-  if (L.i0 !== i) { L.sube = i === L.i0 + 1; L.i0 = i; L.tc = T } const pasoP = blando(clamp((T - L.tc) / 800, 0, 1));
+  const alto = ley || clamp((HH - 64 - BAR.al) * .26, 170, 360), AT = Math.min(W - (ch ? lanes.length > 1 ? 84 : 28 : 290), 1500), pg = pantallas(L, x0, x1, alto, AT, LETRA[pj(L.ks[0]).letra] || 1), i = cual(pg, t), p = pg[i];
+  if (L.i0 !== i) { L.sube = i === L.i0 + 1; L.i0 = i; L.tc = L.re ? -1e9 : T } if (L.re) { L.re = false; L.pone = [cual(L.bl || [], t), -1]; if (L.bl && L.bl.length) { const q = L.pone[0] < 0 ? L.bl.length - 1 : L.pone[0]; L.pone = q % 2 ? [q + 1, q] : [q, q + 1]; L.tm0 = L.tm1 = -1e9 } }      /* al girar o agrandar, la letra no se va */ const pasoP = blando(clamp((T - L.tc) / 800, 0, 1));
   const fo = g.createLinearGradient(0, y, 0, y + Hp); fo.addColorStop(0, E.f0); fo.addColorStop(1, E.f1); g.fillStyle = fo; g.fillRect(0, y, W, Hp); g.save(); g.beginPath(); g.rect(0, y, W, H); g.clip();
   /* pentagrama: Mi4 Sol4 Si4 Re5 Fa5 */
   const yp = s => y + Hp - pie - (s - L.lo) * q; g.lineWidth = ch ? 1.2 : 2; g.strokeStyle = E.pe; g.beginPath(); for (const s of [37, 39, 41, 43, 45]) { g.moveTo(0, yp(s)); g.lineTo(W, yp(s)) } g.stroke(); clave(ch ? 20 : 50, yp(39), q * 1.02, L.oct);

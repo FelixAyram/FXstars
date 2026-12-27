@@ -113,7 +113,7 @@ async def main():
                 if await hasta("!$('#res').hidden", 70) is not None:
                     await asyncio.sleep(2.5)
                     await foto("resultados")
-                    di("resultado:", (await js("$('#res').innerText"))[:330].replace("\n", " | "))
+                    di("resultado:", (await js("$('#res').innerText"))[:1500].replace("\n", " | "))
                     di("escucha:", await js("(async()=>{const a=$('#res audio');if(!a)return 'NO HAY GRABACION';a.muted=true;await a.play();await new Promise(r=>setTimeout(r,1500));const x=a.duration+' '+a.currentTime;a.pause();return x})()"))
                 await js("quit();1")
                 await asyncio.sleep(.5)
@@ -185,7 +185,11 @@ async def main():
                         break
                 await asyncio.sleep(5)
                 os.system(f"adb exec-out screencap -p > {OUT}/real_google.png")
-                os.system("adb shell input keyevent BACK")
+                for _ in range(4):                               # si Google ya cambió de página, el primer Atrás vuelve dentro de ella
+                    os.system("adb shell input keyevent BACK")
+                    await asyncio.sleep(3)
+                    if await js("/No se inici/.test($('#toast').innerText)"):
+                        break
                 await hasta("/No se inici/.test($('#toast').innerText)", 20)
                 di("google:", "ABRE" if u else "NO ABRE", "| al cancelar:", await js("$('#toast').innerText"))
 

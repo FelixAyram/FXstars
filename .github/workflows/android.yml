@@ -70,10 +70,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {api: 33, arch: x86_64, que: completa, img: default}
+          - {api: 33, arch: x86_64, que: completa, img: default, gpu: swangle_indirect}
           - {api: 34, arch: x86_64, que: completa, img: default, gpu: swangle_indirect}
           - {api: 35, arch: x86_64, que: completa, img: default}
           - {api: 30, arch: x86_64, que: actualiza, img: default}
+          - {api: 30, arch: x86_64, que: actualiza, img: default, vez: 2}
+          - {api: 30, arch: x86_64, que: actualiza, img: default, vez: 3}
           - {api: 26, arch: x86, que: arranque, img: google_apis}
     steps:
       - uses: actions/checkout@v4
