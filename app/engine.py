@@ -678,13 +678,24 @@ class Engine:
             self.golpes.append((i, round(t, 3)))
         e[1] += (.06 if r > e[1] else .02) * (r - e[1])
 
+    GRAVE = 38                                       # primera nota de self.notas
+
     def croma(self, i):
-        """Cuánto suena cada una de las doce notas en el micrófono, de 0 a 99."""
+        """Cuánto suena cada una de las doce notas en el micrófono, de 0 a 99. En self.notas, cada nota en su octava."""
         if not hasattr(self, "mapa"):
             from .acordes import _mapa
             self.mapa = _mapa(75, 1500)
             self.han = np.hanning(8192)
+            f = np.maximum(np.fft.rfftfreq(8192, 1 / 16000), 1)
+            k = np.arange(self.GRAVE, self.GRAVE + 54)
+            hz = 440 * 2 ** ((k - 69) / 12)
+            self.bandas = [np.flatnonzero(abs(12 * np.log2(f / h)) <= max(.45, 13.2 * np.log2(1 + 1.95 / h))) for h in hz]
         m = np.abs(np.fft.rfft(self.m16[i] * self.han))
+        pico = np.zeros(len(m))                      # solo picos: el derrame de la nota de al lado no cuenta
+        q = np.flatnonzero((m[1:-1] >= m[:-2]) & (m[1:-1] > m[2:])) + 1
+        pico[q] = m[q]
+        n = np.sqrt([pico[b].max() for b in self.bandas])
+        self.notas = [int(x) for x in n / (n.max() + 1e-9) * 99]
         s = m.copy()
         s[8:-8] = m[8:-8] - .5 * (np.minimum(m[:-16], m[16:]) + .5 * (m[3:-13] + m[13:-3]))
         c = self.mapa @ np.sqrt(np.maximum(0, s))
@@ -715,7 +726,7 @@ class Engine:
                 self.nc += 1
                 if self.nc % 5 == 0:
                     i = next((k for k in (0, 1) if self.readers[k]), 0)
-                    m["cr"] = [i, self.croma(i), round(float(self.v[i].st[1]), 1), round(10 * math.log10(self.v[i].st[19] + 1e-12), 1)]
+                    m["cr"] = [i, self.croma(i), round(float(self.v[i].st[1]), 1), round(10 * math.log10(self.v[i].st[19] + 1e-12), 1), self.notas]
                 if self.golpes:
                     m["at"] = [self.golpes.popleft() for _ in range(len(self.golpes))]
             if self.ended:
