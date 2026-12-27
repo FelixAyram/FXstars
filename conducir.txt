@@ -1,0 +1,25 @@
+ruta: parlante | Parlante del celular | parlantes | mic Micrófono del celular
+busqueda: [[{"path":"/data/user/0/io.github.felixayram.karaoke/files/karaoke/datos/ultrastar/arroz/Arroz con leche.txt","artist":"Tradicional","title":"Arroz con leche","id":"local_d00d52207b65","src":"local","cover":"/cover/local_d00d52207b65","video":null}],49]
+local lista en 3.8
+carga, cortes, retardo, puntos: [0.03,1,[199.2,null],[2154]]
+lienzo: [1830, 824, 915.047607421875, 412.19049072265625, '100% pintado', 2.625, 915, 412, 'video 1 on', 'errores []']
+pausa quieta: True 34.752 [34.75, False, 34.75]
+tono cambiado en 1.8
+resultado: ¡LA GENTE DELIRA!MODO DIOS |  | Arroz con leche · Tradicional |  | Normal · tu meta era 5.300. Sale del nivel y de que el tema es tranquilo. Cuando cantes más, se ajusta a vos. |  | Cantarla otra vez | Elegir otra | Inicio | APROBADO | Jugador 1 | 7.513 | ★★★★★ | Estrella Primer puntaje | Superaste a 20 de 26 en este tema | Maikel Jamón | 7.958 | Freddie Mercurio | 7.924 | Vos | 7.513 | Riananá | 7.462 | Dua Lupa | 7.069 | Taylor Suave | 6.921 |  | Te faltan 412 puntos para pasar a Freddie Mercurio. |  | Sin cantar 0 | Lejos 20 | Cerca 6 | Bien 1 | Clavadas 65 |  | Afinación | 73 % | Tu meta | 5.300 | Cantaste | 100 % de las notas que sonaron | Mejor racha | 20 notas · 3 versos | Versos perfectos | 3 de 8 | Notas doradas | 3 de 4 | Experiencia | +425 | Consejos | 🗿 | Sostenés las notas muy firmes. Eso es lo más difícil de aprender y ya lo tenés. | 🎚️ | Este tema te quedaría más cómodo 5 semitonos más grave: ponelo en -5 en Controles > Tono. | 🧗 | Te cuesta más entre La♯4 y Re5 (acertás el 38 %). Calentá con la «Escalera» antes de esos temas. | Soprano |  | Voz aguda y brillante, para baladas y finales altos. Es una primera idea: se afina con cada tema que cantás. |  | Do4 | Do5 |  | Alto: cuánto cantaste cada nota. Verde: la parte afinada. |  | Tu rango | Do4 a Re5 | Donde mejor afinás | Do♯4 a Fa4 (93 %) | Donde más te cuesta | La♯4 a Re5 (38 %) | 🎯 Para la voz de Jugador 1 | Fácil | Fuiste | Gilda | Bravo | Libre soy | Martina Stoessel | Medio | Dancing queen | ABBA | Fácil | Miénteme | Tini | 🏆 Mejores en este tema | 1	🎤 Jugador 1	7.513	 | 	27/12/26 12:27
+grabación guardada en 0.2
+escucha: 47.018667 1.220571
+segunda vez lista en 1.3
+carpetas sobra a lo ancho: -14
+afinar sobra a lo ancho: -14
+ranking sobra a lo ancho: -14
+grabaciones sobra a lo ancho: -14
+perfiles sobra a lo ancho: -14
+ajustes sobra a lo ancho: -14
+asistente: Listo: nivel 🙂 Fácil. La meta se ajusta a vos y a cada tema.
+ejercicio listo en 1.4
+calibración: [false,null,0,["El micrófono no manda nada: revisá que no esté silenciado y que la app tenga permiso para usarlo."]]
+youtube: 58.9 home | ERROR: [youtube] sWft4cMiwXQ: Unable to download API page: Remote end closed connection without response (caused by TransportError('Remote end closed connection without response')) | undefined | null
+NO LLEGO $$('#results .card').length>30 | Buscando el audio… / ERROR: [youtube] sWft4cMiwXQ: Unable to download API page: Remote end closed connection without response (caused by TransportError('Remote end closed connection without response'))
+más al bajar: None 30 30
+perfil: True
+google: ABRE | al cancelar: No se inició sesión.
