@@ -4,6 +4,7 @@ los repartos posibles el que mejor hace caer las sílabas en los ataques de la v
 import difflib
 
 import numpy as np
+from numba import njit
 
 from .analysis import DT
 from .letras import syllables
@@ -12,6 +13,9 @@ from .textos import norm
 PASO = 2                                            # tramas por casilla
 H = DT * PASO
 OPC = dict(w_on=.6, w_voz=.5, sig=.8, w_dur=.55, sig_ini=.08, w_gap=.9, w_pal=0)
+SALTO = 40.0                                         # lo que cuesta suponer que el video tiene un corte o un agregado
+CLARO = 1.0                                         # cuánto mejor tiene que caer sobre la voz para mover un tramo
+HUECO = 2.0                                         # lo que cuesta cada segundo cantado que un salto deja sin letra
 DENSO = .28                                         # segundos por sílaba: más apretado que esto (rap), va parejo
 
 
@@ -105,7 +109,7 @@ def _z(x):
 
 def tramos(L, mel, palabra, R=45.0):
     """Corrimiento (s) de cada verso. Casi siempre es uno solo para todo el tema; salta cuando el video tiene un corte o un agregado."""
-    J, A, wv = (25, 6, 1.2) if palabra else (60, 6, 3)
+    J, A, wv = (SALTO, 6, 1.2) if palabra else (60, 6, 3)
     n = len(mel["onset"]) // PASO
     f = lambda x, k: np.convolve(x, k, "same")[:n * PASO].reshape(n, PASO)
     O = _z(f(np.clip(mel["onset"], 0, 1.5), [.25, .5, .25]).max(1))
@@ -114,6 +118,7 @@ def tramos(L, mel, palabra, R=45.0):
     P = M + 60
     O, V = np.pad(O, P, constant_values=-.5), np.pad(V, P, constant_values=-1.0)
     cv = np.concatenate([[0], np.cumsum(V)])
+    cp = np.cumsum(np.pad(senales(mel)[1][:n], P)) * H * HUECO
     D = np.arange(-M, M + 1)
     ix = lambda t: np.clip(int(round(t / H)) + P, P - 55, n + P) + D
     S = np.zeros((len(L), len(D)))
@@ -131,7 +136,8 @@ def tramos(L, mel, palabra, R=45.0):
             c = c - wv * .8 * (cv[a] - cv[q]) / np.maximum(1, a - q)
         if not palabra:                             # el comienzo escrito a mano baila un par de centésimas
             c = np.convolve(c, SUAVE, "same")
-        S[k] = c - .05 * np.abs(D) * H
+        x = ix(l["s"])
+        S[k] = c - .05 * np.abs(D) * H - 8 * ((x < P) | (x > n + P - 10))       # un verso fuera de la grabación no se canta
     a, I = A * H / .1, np.arange(len(D))
     T, back = S[0].copy(), []
     for k in range(1, len(L)):
@@ -142,8 +148,15 @@ def tramos(L, mel, palabra, R=45.0):
         m = np.maximum.accumulate(y)
         f2, p2 = m[::-1] + a * I, (len(D) - 1 - np.maximum.accumulate(np.where(y >= m, I, 0)))[::-1]
         f, p = np.where(f1 >= f2, f1, f2), np.where(f1 >= f2, p1, p2)
-        b = int(T.argmax())
-        s = T[b] - J * (.6 if L[k]["s"] - L[k - 1]["e"] > 4 else 1)
+        c = J * (.6 if L[k]["s"] - L[k - 1]["e"] > 4 else 1)
+        q = cp[np.clip(ix(L[k]["s"]), 0, len(cp) - 1)]  # saltar hacia adelante deja un hueco: si ahí cantan, el salto es falso
+        x = T + q
+        m = np.maximum.accumulate(x)
+        s1, b1 = m - q - c, np.maximum.accumulate(np.where(x >= m, I, 0))
+        y = T[::-1]
+        m = np.maximum.accumulate(y)
+        s2, b2 = m[::-1] - c, (len(D) - 1 - np.maximum.accumulate(np.where(y >= m, I, 0)))[::-1]
+        s, b = np.where(s1 >= s2, s1, s2), np.where(s1 >= s2, b1, b2)
         back.append(np.where(f >= s, p, b))
         T = np.maximum(f, s) + S[k]
     i = int(T.argmax())
@@ -153,10 +166,39 @@ def tramos(L, mel, palabra, R=45.0):
     for p in reversed(back):
         i = int(p[i])
         r.append(i)
-    d = (np.array(r[::-1]) - M) * H
-    for k in range(1, len(L)):                      # los versos no cambian de orden
-        if L[k]["s"] + d[k] < L[k - 1]["s"] + d[k - 1] + min(.3, L[k]["s"] - L[k - 1]["s"]):
-            d[k] = d[k - 1]
+    r = np.array(r[::-1])
+    d = (r - M) * H
+    ini, fin = np.array([l["s"] for l in L]), np.array([l["e"] for l in L])
+    k = 1
+    while k < len(L):
+        if d[k - 1] - d[k] < 1 or ini[k] + d[k] > fin[k - 1] + d[k - 1] - .3:
+            k += 1
+            continue
+        # el video saltea una parte: hay versos que no se cantan. Se elige cuáles mirando dónde cae mejor el resto
+        a, b, mejor = max(0, k - 14), min(len(L), k + 14), None
+        while b > k and abs(r[b - 1] - r[k]) > 25:
+            b -= 1
+        while a < k and abs(r[a] - r[k - 1]) > 25:
+            a += 1
+        X, Y = S[np.arange(a, b), r[k - 1]], S[np.arange(a, b), r[k]]
+        for i in range(a, b + 1):
+            j = i
+            while j < b and i and ini[j] + d[k] < fin[i - 1] + d[k - 1] - .3:
+                j += 1
+            v = X[:i - a].sum() + Y[j - a:].sum()
+            if mejor is None or v > mejor[0]:
+                mejor = v, i, j
+        _, i, j = mejor
+        d1, d2 = d[k - 1], d[k]
+        d[a:i], d[i:j], d[j:b] = d1, np.nan, d2
+        k = max(k, j) + 1
+    u = None
+    for k in range(len(L)):                         # los versos no cambian de orden
+        if np.isnan(d[k]):
+            continue
+        if u is not None and ini[k] + d[k] < ini[u] + d[u] + min(.3, ini[k] - ini[u]):
+            d[k] = d[u]
+        u = k
     return d
 
 
@@ -181,6 +223,9 @@ def consenso(cands, mel):
             q = _comunes(a["lines"], b["lines"])
             if len(q) >= 5:
                 x = np.array([b["lines"][j]["s"] + D[b["id"]][j] - a["lines"][k]["s"] - D[a["id"]][k] for k, j in q])
+                x = x[np.isfinite(x)]
+                if len(x) < 5:
+                    continue
                 m = float(np.median(x))
                 difs[a["id"], b["id"]] = m, float(np.mean(np.abs(x - m) < .5))
                 difs[b["id"], a["id"]] = -m, difs[a["id"], b["id"]][1]
@@ -204,6 +249,7 @@ def acuerdo(cands, D):
                 continue
             x = np.array([b["lines"][j]["s"] + D[b["id"]][j] - a["lines"][k]["s"] - D[a["id"]][k] for k, j in q])
             y = np.array([b["lines"][j]["s"] - a["lines"][k]["s"] for k, j in q])
+            x = np.nan_to_num(x, nan=9.0)
             if np.mean(np.abs(y - np.median(y)) < .02) > .9:
                 copia[b["id"]] = copia.get(a["id"], a["id"])
             F[a["id"], b["id"]] = F[b["id"], a["id"]] = float(np.mean(np.abs(x) < .35))
@@ -219,13 +265,138 @@ def acuerdo(cands, D):
     return r
 
 
+def orden(cands, U, mel, q):
+    """De mejor a peor. Lo que más dice es cuánto caen las palabras justo sobre los ataques de la voz: contra partituras
+    humanas, la fuente con mejor ataque fue siempre la mejor o empató. U: versos ya ubicados; q: acuerdo entre fuentes."""
+    O, V = senales(mel)
+
+    def cubre(c):                                   # parte de la voz que tiene letra encima
+        k = np.zeros(len(V), bool)
+        for l in U[c["id"]]:
+            k[int(max(0, l["s"] - .3) / H):int((l["e"] + .5) / H)] = True
+        return float(V[k].sum() / (V.sum() + 1e-9))
+
+    cb = {c["id"]: cubre(c) for c in cands}
+    tope = max(cb.values(), default=0) - .12
+
+    def nota(c):
+        ts = np.array([w[0] for l in U[c["id"]] for w in l["words"]] or [0.0])
+        a = float(O[np.clip((ts / H).round().astype(int), 0, len(O) - 1)].mean())
+        falta = 200 if cb[c["id"]] < tope else 0     # le falta una parte entera (el rap invitado, el final)
+        # las que solo traen el verso ya fueron acomodadas sobre los ataques: su número está inflado
+        return 300 * (a - (0 if c["sync"] == "word" else .25)) + .5 * c.get("score", 0) + 40 * q.get(c["id"], np.mean(list(q.values())) if q else 0) - falta + 150 * cb[c["id"]]
+    return sorted(cands, key=nota, reverse=True)
+
+
+def _palabras(L):
+    """[(palabra, segundo, verso)] de una letra o de una partitura."""
+    r = []
+    for k, l in enumerate(L):
+        if "words" in l:
+            r += [(norm(w[2]), w[0], k) for w in l["words"]]
+        else:                                       # sílabas de una partitura: se juntan hasta el espacio
+            x, s = "", None
+            for n in l["notes"]:
+                s = n["s"] if s is None else s
+                x += n["x"].replace("~", "")
+                if n["x"].endswith(" ") or n is l["notes"][-1]:
+                    r.append((norm(x), s, k))
+                    x, s = "", None
+    return [w for w in r if w[0]]
+
+
+@njit(cache=True, nogil=True)
+def _alinea(a, b, ta, tb):
+    """Empareja palabras en orden: vale más seguir la frase anterior, y menos cuanto más lejos esté en el tiempo."""
+    n, m = len(a), len(b)
+    M = np.full((n + 1, m + 1), -1e9)               # termina emparejando
+    F = np.zeros((n + 1, m + 1))                    # lo mejor hasta acá
+    for i in range(1, n + 1):
+        for j in range(1, m + 1):
+            if a[i - 1] == b[j - 1]:
+                M[i, j] = max(F[i - 1, j - 1], M[i - 1, j - 1] + .6) + .5 - .004 * min(100.0, abs(ta[i - 1] - tb[j - 1]))
+            F[i, j] = max(F[i - 1, j], F[i, j - 1], M[i, j])
+    r = []
+    i, j, en = n, m, False
+    while i > 0 and j > 0:
+        if en or (F[i, j] == M[i, j] and M[i, j] > 0):
+            r.append((i - 1, j - 1))
+            en = M[i - 1, j - 1] + .6 > F[i - 1, j - 1]
+            i, j = i - 1, j - 1
+        elif F[i, j] == F[i - 1, j]:
+            i -= 1
+        else:
+            j -= 1
+    return r[::-1]
+
+
+def pares(A, B):
+    """Palabras en común de dos listas de _palabras(): [(i, j)]."""
+    ids = {}
+    x = [np.array([ids.setdefault(w[0], len(ids)) for w in L], np.int64) for L in (A, B)]
+    if not len(A) or not len(B):
+        return []
+    return _alinea(*x, *(np.array([w[1] for w in L], np.float64) for L in (A, B)))
+
+
+def _calce(ts, o, O, V):
+    """Qué tan bien caen estos comienzos de palabra sobre la voz si se corren o segundos."""
+    i = np.clip(((np.asarray(ts) + o) / H).round().astype(int), 0, len(O) - 1)
+    return float(np.mean(O[i] + 1.5 * V[np.minimum(i + 2, len(V) - 1)] - 1.2 * V[np.maximum(i - 3, 0)] * (O[i] < .2)))
+
+
+def arbitra(L, otras, mel):
+    """Corrimiento de cada verso de una letra o partitura comparada con otras letras ya ubicadas. Las partituras suelen estar hechas
+    para el disco, y el video agrega o saca partes: en cada tramo donde no coinciden, decide la voz de la grabación."""
+    d = np.zeros(len(L))
+    O, V = senales(mel)
+    A = _palabras(L)
+    for M in otras:
+        B = _palabras(M)
+        if len(B) < 20:
+            continue
+        v = {}
+        for i, j in pares([(w, s + d[k], k) for w, s, k in A], B):
+            v.setdefault(A[i][2], []).append(B[j][1] - A[i][1] - d[A[i][2]])
+        ks = sorted(k for k in v if len(v[k]) > 1)
+        if len(ks) < max(5, .4 * len(L)):
+            continue
+        m = np.array([np.median(v[k]) for k in ks])
+        m = np.array([np.median(m[max(0, i - 1):i + 2]) for i in range(len(m))])        # un verso solo no convence a nadie
+        cortes = [0] + [i for i in range(1, len(m)) if abs(m[i] - m[i - 1]) > .4] + [len(m)]
+        for a, b in zip(cortes, cortes[1:]):
+            o = float(np.median(m[a:b]))
+            if b - a < 3 or abs(o) < .4 or abs(o) > 60:
+                continue
+            k0, k1 = ks[a] if a else 0, ks[b] if b < len(ks) else len(L)
+            if k0 and L[k0]["s"] + d[k0] + o < L[k0 - 1]["s"] + d[k0 - 1] + .3 or k1 < len(L) and L[k1 - 1]["s"] + d[k1 - 1] + o > L[k1]["s"] + d[k1] - .3:
+                continue                            # pasaría por encima de otro verso
+            ts = [w[1] + d[w[2]] for w in A if k0 <= w[2] < k1]
+            if (_calce(ts, o, O, V) - _calce(ts, 0, O, V)) * np.sqrt(len(ts)) > CLARO:
+                d[k0:k1] += o
+    return d
+
+
+def corre(L, d):
+    """Los versos de una letra o partitura, cada uno con su corrimiento."""
+    N = []
+    for l, o in zip(L, d):
+        l = dict(l, s=l["s"] + o, e=l["e"] + o)
+        if "words" in l:
+            l["words"] = [[w[0] + o, w[1] + o, w[2]] for w in l["words"]]
+        if "notes" in l:
+            l["notes"] = [dict(n, s=n["s"] + o, e=n["e"] + o) for n in l["notes"]]
+        N.append(l)
+    return sorted(N, key=lambda l: l["s"])
+
+
 def ubica(L, mel, palabra, d=None):
     """Letra lista para cantar: versos corridos a su lugar y palabras sobre la voz. Devuelve (versos, corrimiento típico)."""
     if len(L) < 4:
         return L, 0.0
     if d is None:
         d = tramos(L, mel, palabra)
-    N = [dict(l, s=l["s"] + o, e=l["e"] + o, words=[[w[0] + o, w[1] + o, w[2]] for w in l["words"]]) for l, o in zip(L, d)]
+    N = [dict(l, s=l["s"] + o, e=l["e"] + o, words=[[w[0] + o, w[1] + o, w[2]] for w in l["words"]]) for l, o in zip(L, d) if np.isfinite(o)]
     if not palabra:
         O, V = senales(mel)
         for i, l in enumerate(N):
@@ -245,4 +416,4 @@ def ubica(L, mel, palabra, d=None):
             for w in x["words"]:
                 w[0] = min(w[0], y["s"] - .05)
                 w[1] = max(w[0] + .04, min(w[1], y["s"]))
-    return N, float(np.median(d))
+    return N, float(np.nanmedian(d))

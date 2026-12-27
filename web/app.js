@@ -26,6 +26,7 @@ const H = {
     if (!MOV) return m.sola && toast(`La versión ${m.v} ya se bajó: se instala sola cuando cierres el karaoke.`);
     if ($("#cal") || !$("#prep").hidden) return; modal("Hay una versión nueva", h("p", {}, `La ${m.v} ya está lista. Android te va a pedir que confirmes. Tus perfiles, puntajes y grabaciones se conservan.`), h("div", { c: "line" }, h("button", { c: "go", onclick: () => { $("#cal").remove(); send({ c: "nueva" }) } }, "Actualizar ahora"), h("button", { onclick: () => $("#cal").remove() }, "Después"))) },
   settings(m) { const y = S && S.yt; S = m.s; estilo(); dock(); const e = document.activeElement; if ($("#perfiles").classList.contains("on") && !(e.tagName === "INPUT" && e.closest("#perfiles"))) { clearTimeout(perfiles.t); perfiles.t = setTimeout(perfiles, Math.max(0, (perfiles.quieto || 0) - Date.now())) } if (y !== S.yt && stab === "yt" && $("#ajustes").classList.contains("on")) settings() },
+  aviso(m) { toast(m.msg, m.mal) },
   cuenta(m) { toast(m.msg, !m.ok); const v = entrar.v; entrar.v = null; if (m.ok && v && view === "home" && $("#prep").hidden) start(v) },
   devices(m) { dev = { ...m, ...m.devices }; (m.msgs || []).forEach(x => toast(x, 1)); dock(); if ($("#ajustes").classList.contains("on")) settings() },
   toast(m) { toast(m.msg, m.bad) },

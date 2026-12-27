@@ -138,6 +138,23 @@ def aec_block(x, refs, X, W, Pk, A, tmp, tmp2, e_out, Yf):
         return
     if pw < 1e-8:
         return
+    # el sistema de sonido (mejoradores tipo FxSound, Bluetooth) a veces corre el audio de golpe unos ms: lo que el filtro
+    # sabía deja de valer. Se nota porque venía cancelando bien y de repente lo que predice ya no está en el micrófono. (Si
+    # es alguien que canta encima, lo predicho sigue estando, más la voz, y no hay que tocar nada.)
+    o = 5 + NB + 2 * B
+    c = A[1] / (A[2] + 1e-12)
+    y2 = 0.0
+    xy = 0.0
+    for i in range(B):
+        y2 += tmp2[B + i].real ** 2
+        xy += tmp2[B + i].real * x[i]
+    A[o + 1] = 0.95 * A[o + 1] + 0.05 * y2
+    A[o + 3] = 0.95 * A[o + 3] + 0.05 * xy
+    A[o] = max(A[o] * 0.9996, A[o] + 0.02 * (1 - c - A[o]))     # lo mejor que venía cancelando
+    A[o + 2] = max(0.0, A[o + 2] - 1)
+    if A[o + 2] == 0 and A[o] > 0.6 and c > 0.75 and A[o + 1] > 0.15 * A[2] and A[o + 3] < 0.5 * A[o + 1]:
+        Pk[:, :, :] = 0.05
+        A[o + 2] = 190                              # un segundo para aprender antes de volver a dudar
     for i in range(B):
         tmp[i] = 0
         tmp[B + i] = e_out[i]
@@ -710,7 +727,7 @@ class VoiceState:
         self.X = np.zeros((2, PART, NB), np.complex128)
         self.W = np.zeros((2, PART, NB), np.complex128)
         self.Pk = np.full((2, PART, NB), 0.05)
-        self.A = np.zeros(5 + NB + 2 * B)
+        self.A = np.zeros(5 + NB + 2 * B + 4)
         self.S = np.zeros((7, NB))
         self.S[2] = 1
         self.S[6] = 0.1
@@ -747,6 +764,23 @@ class VoiceState:
         return voice_block(x, ref, self.p, float(target), self.st, self.X, self.W, self.Pk, self.A,
                            self.S, self.yh, self.rg, self.H, self.C, self.Z, self.c1, self.c2,
                            self.r16, self.dry, self.wet, self.tk)
+
+    def mover_aec(self, m, R):
+        """La referencia pasa a llegar m bloques más tarde: lo aprendido del cuarto se corre lo mismo en vez de
+        perderse. R: (2, (PART + 1) * B) muestras de la referencia ya corrida, hasta justo antes del próximo bloque."""
+        for M, v in ((self.W, 0), (self.Pk, .05)):
+            N = np.full_like(M, v)
+            if m > 0:
+                N[:, :PART - m] = M[:, m:]
+            else:
+                N[:, -m:] = M[:, :PART + m]
+            M[:] = N
+        p = int(self.A[0])
+        for k in range(PART):
+            a = (PART - 1 - k) * B
+            self.X[:, (p + k) % PART] = np.fft.rfft(R[:, a:a + 2 * B], axis=1)
+        for ch in range(2):
+            self.A[5 + NB + ch * B:5 + NB + ch * B + B] = R[ch, -B:]
 
     def reset_aec(self):
         self.X[:] = 0

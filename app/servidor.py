@@ -153,6 +153,12 @@ class App:
                 self.st.save()
                 self.cast(dict(ev="settings", s=self.pub()))
             self.cast(m)
+        elif ev == "rt":                         # el motor midió el retardo real con la música
+            self.st.s["rt"][m["m"]] = round(m["ms"], 1)
+            self.st.save()
+        elif ev == "mudo":
+            self.cast(dict(ev="aviso", mal=m["fin"], msg="El micrófono no manda sonido. Desenchufalo y volvé a enchufarlo, o fijate que no lo esté usando otro programa."
+                           if m["fin"] else "El micrófono está despertando: puede tardar unos segundos."))
         elif ev == "error":
             print("MOTOR:", m["msg"], flush=True)
         e = self.events.pop(ev, None)
@@ -356,9 +362,10 @@ class App:
         self.step("notas", "Partitura UltraStar encontrada y alineada" if song["charts"] else "Sin partitura: uso las notas medidas", True)
         n = len({c["source"] for c in lyr})
         self.step("letra", f"Letra en {n} fuente{'s' if n != 1 else ''}" if n else "Sin letra sincronizada", True, not n and not song["charts"])
-        if lyr and not song["charts"]:
+        if lyr:
             try:
-                await run(lambda: (self.ubicada(song, lyr[0]), self.ubicada(song, song["lyrics"][0])))
+                await run(lambda: (self.ubicada(song, lyr[0]), self.ubicada(song, song["lyrics"][0]),
+                                   [self.partitura(song, c) for c in song["charts"]]))
             except Exception:
                 traceback.print_exc()
         self.song = song
@@ -366,7 +373,7 @@ class App:
         self.choose(saved["lyr"][3:] if (saved["lyr"] or "").startswith("v2:") else None)
         w = self.wait("loaded")
         self.eng("load", orig=a48, inst=ins, gain=gain)
-        await asyncio.wait_for(w, 10)
+        await asyncio.wait_for(w, 90)            # la primera vez después de actualizar el motor se está preparando
         self.apply_voice()
         self.cast(self.song_msg())
         print(f"listo en {time.time() - t0:.1f}s: {artist} - {title} | {song['src']} | letras {log}", flush=True)
@@ -389,7 +396,7 @@ class App:
         self.build()
         w = self.wait("loaded")
         self.eng("load", orig=a, inst=b, gain=1.0)
-        await asyncio.wait_for(w, 10)
+        await asyncio.wait_for(w, 90)            # la primera vez después de actualizar el motor se está preparando
         self.apply_voice()
         self.cast(self.song_msg())
 
@@ -475,16 +482,34 @@ class App:
     @staticmethod
     def ubicada(s, pick):
         """La letra puesta sobre la voz de este video. Se calcula una vez por canción y por letra."""
-        if "corr" not in s:
+        if "sinc" not in s:
             top = [c for c in s["lyrics"] if c.get("lines")][:8]
-            s["corr"], s["sinc"] = sincro.consenso(top, s["mel"]), {}
-            q = sincro.acuerdo(top, s["corr"])      # una letra mal marcada desentona con todas las demás: va al fondo
-            m = max(q.values(), default=0)
-            s["lyrics"].sort(key=lambda c: -(c.get("score", 0) - 50 * (m - q.get(c["id"], m))))
+            corr = sincro.consenso(top, s["mel"])
+            s["sinc"] = {c["id"]: sincro.ubica(c["lines"], s["mel"], c["sync"] == "word", corr.get(c["id"])) for c in top}
+            U = {k: u[0] for k, u in s["sinc"].items()}
+            top = sincro.orden(top, U, s["mel"], sincro.acuerdo(top, corr))
+            s["lyrics"] = top + [c for c in s["lyrics"] if c["id"] not in U]
+            s["arb"] = {}
         k = pick["id"]
-        if k not in s["sinc"]:
-            s["sinc"][k] = sincro.ubica(pick["lines"], s["mel"], pick["sync"] == "word", s["corr"].get(k))
-        return s["sinc"][k]
+        if k not in s["arb"]:                           # donde no coincide con las otras fuentes decide la voz grabada
+            L, off = s["sinc"].get(k) or sincro.ubica(pick["lines"], s["mel"], pick["sync"] == "word", None)
+            otras = [s["sinc"][c["id"]][0] for c in s["lyrics"] if c["id"] != k and c["id"] in s["sinc"]]
+            s["arb"][k] = sincro.corre(L, sincro.arbitra(L, otras, s["mel"])), off
+        return s["arb"][k]
+
+    def partitura(self, s, c):
+        """Una partitura hecha para el disco, acomodada a este video si agrega o saca partes."""
+        if "arb" not in c:
+            L = c["lines"]
+            buenas = [x for x in s["lyrics"] if x.get("lines")]
+            try:
+                if buenas:
+                    self.ubicada(s, buenas[0])           # esto también las ordena
+                    L = sincro.corre(L, sincro.arbitra(L, [self.ubicada(s, s["lyrics"][0])[0]], s["mel"]))
+            except Exception:
+                traceback.print_exc()                    # sin corregir también se puede cantar
+            c["arb"] = L
+        return c["arb"]
 
     def choose(self, want=None):
         """Elige partitura/letra. Prioridad: UltraStar > palabra por palabra > por verso."""
@@ -500,7 +525,7 @@ class App:
             lines = cancion.from_lyrics(base, s["mel"])
             s.update(lines=lines, src=f"{pick['name']} · {'por palabra' if pick['sync'] == 'word' else 'por verso'} · notas medidas", sel=pick["id"], auto_off=round(off, 2))
         else:
-            s.update(lines=pick["lines"], src=pick["name"], sel=pick["id"], auto=False, auto_off=pick["off"])
+            s.update(lines=self.partitura(s, pick), src=pick["name"], sel=pick["id"], auto=False, auto_off=pick["off"])
         s["nopitch"] = not any(n.get("p") is not None for l in s["lines"] for n in l["notes"])
         self.build()
 
@@ -525,7 +550,7 @@ class App:
         if k:
             lines = [dict(l, notes=[dict(n, p=n["p"] + k) if n.get("p") is not None else n for n in l["notes"]]) for l in lines]
         s["final"] = lines
-        self.game = Game(lines, jug, c["level"], s["auto"], [self.voice(i)["gate_db"] for i in (0, 1)], c["bleed"], c["margen"] if c["mode"] == "parlantes" else (-9, -9))
+        self.game = Game(lines, jug, c["level"], s["auto"], [self.voice(i)["gate_db"] for i in (0, 1)], c["bleed"], [max(-3, x) for x in c["margen"]] if c["mode"] == "parlantes" else (-9, -9))
         n = int(s["dur"] * 100) + 2
         ts = []
         for i in (0, 1):

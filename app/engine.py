@@ -15,9 +15,10 @@ import wave
 import numpy as np
 
 from . import calibrar
-from .dsp import (B, DEFAULTS, FS, Reverb, VoiceState, delay_block, limiter, mix_song, resample_read)
+from .dsp import (B, DEFAULTS, FS, PART, Reverb, VoiceState, delay_block, limiter, mix_song, resample_read)
 
 RSZ = 1 << 16
+HS = 1 << 18            # 5,4 s de memoria de lo que sonó y de lo que entró
 DRY = 864               # demora propia del procesado de la voz (18 ms, medida en test_grabacion)
 
 
@@ -60,6 +61,9 @@ def mix_rec(r, g):
     return np.stack([L, R], 1)
 
 
+HAN = np.hanning(1 << 17)
+
+
 class Input:
     """Un dispositivo de entrada. Varios jugadores pueden compartirlo (canal izq/der)."""
 
@@ -68,9 +72,12 @@ class Input:
         self.ch = max(1, min(2, info["max_input_channels"]))
         self.ring = np.zeros((3, RSZ))         # 0 mezcla, 1 izq, 2 der
         self.w = 0
-        extra = _extra(sd, dev, exclusive)
-        self.stream = sd.InputStream(device=dev, channels=self.ch, samplerate=FS, blocksize=B,
-                                     dtype="float32", latency="low", callback=self.cb, extra_settings=extra)
+        self.sd, self.dev, self.ex = sd, dev, exclusive
+        self.abrir()
+
+    def abrir(self):
+        self.stream = self.sd.InputStream(device=self.dev, channels=self.ch, samplerate=FS, blocksize=B, dtype="float32",
+                                          latency="low", callback=self.cb, extra_settings=_extra(self.sd, self.dev, self.ex))
         self.stream.start()
         self.lat = self.stream.latency
 
@@ -94,38 +101,57 @@ class Input:
 
 
 class Reader:
-    """Lee un Input al ritmo de la salida, corrigiendo la deriva entre relojes."""
+    """Lee un Input al ritmo de la salida, corrigiendo la deriva entre relojes.
+
+    El colchón se elige una sola vez, mirando un segundo cuánto varía la llegada, y después el
+    retardo queda quieto: si se moviera, el anti-eco tendría que perseguirlo y nunca aprendería el cuarto."""
+    PRUEBA = FS // B
 
     def __init__(self, inp, chan, margin):
         self.i, self.chan, self.margin = inp, chan, margin
         self.r = None
-        self.fill = 0.0
+        self.fill = self.meta = 0.0
+        self.drift = 0.0                       # diferencia entre relojes, aprendida
         self.under = 0
+        self.saltos = 0                        # veces que cambió el retardo de golpe
+        self.f0 = []
         self.buf = np.zeros(B)
 
     def read(self):
-        target = B + self.margin
         w = self.i.w
         if self.r is None:
-            if w < target + 8:
+            if w < B + self.margin + 1500:
                 self.buf[:] = 0
                 return self.buf
-            self.r = float(w - target)
-            self.fill = target
+            self.r = float(w - B - self.margin - 960)
+            self.fill, self.f0 = w - self.r, []
         f = w - self.r
-        if f < B + 4 or f > target + 3000:
+        if f < B + 4 or f > self.fill + 6000:
             if f < B + 4:
                 self.under += 1
-                if self.under > 1 and self.margin < 4800:   # micrófono a los saltos (wifi): más colchón, solo para él
+                if self.margin < 4800:         # micrófono a los saltos (wifi): más colchón, solo para él
                     self.margin += 192
-                    target += 192
-            self.r = float(max(4, w - target - (B if f < B + 4 else 0)))
-            self.fill = w - self.r
-            if w - self.r < B + 4:
+            self.r = float(max(4, w - B - self.margin - 960))
+            self.fill, self.f0 = w - self.r, []
+            self.saltos += 1
+            if self.fill < B + 4:
                 self.buf[:] = 0
                 return self.buf
-        self.fill += 0.01 * (f - self.fill)
-        rate = 1.0 + max(-0.004, min(0.004, (self.fill - target) * 4e-6))
+            f = self.fill
+        rate = 1.0
+        if self.f0 is not None:                # un segundo de prueba: lo que menos llegó a haber deja el margen justo
+            self.f0.append(f)
+            if len(self.f0) >= self.PRUEBA:
+                q = min(self.f0) - B - 64 - self.margin / 3
+                self.r = min(self.r + q, w - B - 4.0)
+                self.fill = self.meta = float(np.mean(self.f0)) - q
+                self.f0 = None
+                self.saltos += 1
+        else:
+            self.fill += 0.004 * (f - self.fill)
+            e = self.fill - self.meta
+            self.drift = max(-4e-4, min(4e-4, self.drift + 6e-11 * e))
+            rate += self.drift + max(-3e-4, min(3e-4, 1e-6 * e))
         self.r = resample_read(self.i.ring[self.chan], w, self.r, rate, self.buf)
         return self.buf
 
@@ -180,7 +206,8 @@ class Engine:
         self.offs = [0.0, 0.0]                 # corrección manual por micrófono (ms)
         self.rt = [0.0, 0.0]                   # ida y vuelta medida de cada micrófono (muestras)
         self.L, self.R = np.zeros(B), np.zeros(B)
-        self.hist = np.zeros((2, 1 << 16))          # referencia para el cancelador
+        self.hist = np.zeros((2, HS))               # lo que salió por los parlantes: referencia para el cancelador
+        self.capt = np.zeros((2, HS))               # lo que entró por cada micrófono, al mismo compás
         self.hw = 0
         self.frames = collections.deque(maxlen=4000)
         self.xr = 0
@@ -255,9 +282,18 @@ class Engine:
                 x = self.fake(i, p0)
             if self.cal is not None and self.cal["m"] == i:
                 self.cal["rec"].append(x.copy())
+            j = self.hw & (HS - 1)
+            self.capt[i, j:j + B] = x
             back = int(max(0, self.lat(i) - 700)) if v.p[4] > 0 else 0
             if abs(back - self.back[i]) > 300:      # la referencia no se mueve por variaciones chicas
-                self.back[i] = back
+                m = round((back - self.back[i]) / B)
+                if self.back[i] and abs(m) < 12:    # corrección chica: se corre lo aprendido, no se tira
+                    self.back[i] += m * B
+                    k = np.arange(self.hw - self.back[i] - B - (PART + 1) * B, self.hw - self.back[i] - B)
+                    v.mover_aec(m, np.take(self.hist, k, axis=1, mode="wrap"))
+                else:
+                    self.back[i] = back
+                    v.reset_aec()
             back = self.back[i]
             k = (self.hw - back - B)
             ref = np.take(self.hist, np.arange(k, k + B), axis=1, mode="wrap") if v.p[4] > 0 else self.zero2
@@ -305,7 +341,7 @@ class Engine:
                 self.cal = None
                 threading.Thread(target=self.finish_cal, args=(c,), daemon=True).start()
         self.pk = max(self.pk * 0.9, limiter(L, R, self.lim))
-        j = self.hw & 0xFFFF
+        j = self.hw & (HS - 1)
         self.hist[0, j:j + B] = L
         self.hist[1, j:j + B] = R
         self.hw += B
@@ -430,6 +466,63 @@ class Engine:
         for i in self.inputs.values():
             i.close()
         self.inputs = {}
+
+    # ---- vigilancia: micrófonos mudos y retardo real ----------------------
+    def retardo(self, i, C):
+        """Cuánto tarda en volver al micrófono lo que sale por el parlante, comparando con la música
+        que está sonando. C: espectro cruzado acumulado. Devuelve (C, muestras o None)."""
+        n, a = 1 << 17, self.hw - B
+        k = np.arange(a - n, a)
+        R = np.take(self.hist, k, axis=1, mode="wrap").sum(0) * HAN
+        X = np.take(self.capt[i], k, mode="wrap") * HAN
+        if (R * R).mean() < 1e-7 or (X * X).mean() < 1e-11:
+            return C, None
+        R, X = np.fft.rfft(R), np.fft.rfft(X)
+        c = X * np.conj(R) / (np.abs(R) * np.abs(X) + 1e-9)
+        c[:int(250 * n / FS)] = 0                   # graves del cuarto y siseo no dicen nada
+        c[int(7000 * n / FS):] = 0
+        C = c if C is None else .75 * C + c
+        z = np.abs(np.fft.irfft(C, n)[:FS // 2])
+        q = int(z.argmax())
+        if z[q] < 9 * np.median(z):
+            return C, None
+        a = max(0, q - 1500)                        # el que vale es el primero en llegar, no el rebote más fuerte
+        p = a + int(np.argmax(z[a:q + 1] > .4 * z[q]))
+        return C, p + int(z[p:p + 24].argmax())
+
+    def vigilar(self):
+        C, u, mem, quieto = [None, None], [None, None], {}, {}
+        while True:
+            time.sleep(1.0)
+            try:
+                with self.lock:
+                    for d, p in list(self.inputs.items()):
+                        w0, k = mem.get(id(p), (-1, 0))
+                        k = k + 1 if w0 == p.w else 0
+                        mem[id(p)] = (p.w, k)
+                        if k in (4, 45):                    # hay USB que tardan 10 s en despertar: reabrirlos antes es peor
+                            self.tell(ev="mudo", m=[j for j, x in enumerate(self.readers) if x and x.i is p], fin=k > 4)
+                        if k in (20, 42):
+                            p.close()
+                            p.abrir()
+                for i in (0, 1):
+                    r = self.readers[i]
+                    if not r or not self.playing or self.v[i].p[4] <= 0 or self.cal or self.demo or r.f0 is not None:
+                        C[i] = u[i] = None
+                        continue
+                    s = (id(r), r.saltos)
+                    if quieto.get(i, (None, 0))[0] != s:
+                        quieto[i] = (s, self.hw)
+                        C[i] = u[i] = None
+                    if self.hw - quieto[i][1] < 1 << 17:    # hace falta un tramo entero sin saltos
+                        continue
+                    C[i], q = self.retardo(i, C[i])
+                    if q is not None and u[i] is not None and abs(q - u[i]) < 40 and not 200 < q - self.back[i] < 1500:
+                        self.rt[i] = q - r.fill or 1.0
+                        self.tell(ev="rt", m=i, ms=self.rt[i] / FS * 1000)
+                    u[i] = q
+            except Exception:
+                self.tell(ev="error", msg=traceback.format_exc())
 
     # ---- calibración ----------------------------------------------------
     def start_cal(self, m, full=False, muestra=None):
@@ -571,6 +664,7 @@ def main(pipe):
     gc.freeze()
     e.tell(ev="ready", defaults=DEFAULTS)
     threading.Thread(target=e.telemetry, daemon=True).start()
+    threading.Thread(target=e.vigilar, daemon=True).start()
     while True:
         try:
             m = pipe.recv()
