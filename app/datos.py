@@ -86,7 +86,14 @@ class Store:
             t = self.f + ".tmp"
             with open(t, "w", encoding="utf8") as h:
                 json.dump(self.s, h, ensure_ascii=False, indent=1)
-            os.replace(t, self.f)
+            for i in range(6):                  # un antivirus puede tener el archivo tomado un instante
+                try:
+                    os.replace(t, self.f)
+                    break
+                except PermissionError as e:
+                    if i == 5:
+                        print("no pude guardar los ajustes:", repr(e), flush=True)
+                    time.sleep(.05)
 
     def profile(self, pid):
         return next((p for p in self.s["profiles"] if p["id"] == pid), None)

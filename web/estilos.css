@@ -169,3 +169,4 @@ body:not(.noche) #top{background:linear-gradient(var(--pl),transparent)}body:not
 .n-estanque.e-noche #res,.n-estanque.e-noche #prep{background-image:linear-gradient(#0a140dd9,#0a140de6),url(fondos/estanque.webp)}
 .n-romance.e-noche #res,.n-romance.e-noche #prep{background-image:linear-gradient(#210d16d9,#210d16e6),url(fondos/romance.webp)}
 .n-jardin.e-noche #res,.n-jardin.e-noche #prep{background-image:linear-gradient(#0f2019d9,#0f2019e6),url(fondos/jardin.webp)}
+#cal{z-index:70}

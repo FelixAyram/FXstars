@@ -168,6 +168,8 @@ async def main():
             await js("while(atras());1")
             await js("document.querySelector('[data-t=perfiles]').click();1")
             await hasta("!!$('#pnom')", 10)
+            await js("[...$$('.chips button')].find(b=>b.textContent=='Un emoji').click();1")
+            await asyncio.sleep(.6)
             for ic in "🦊🌵":
                 await js("[...$$('.icos button')].find(b=>b.textContent=='%s').click();1" % ic)
                 await asyncio.sleep(.6)

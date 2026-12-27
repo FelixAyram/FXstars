@@ -403,14 +403,16 @@ class Engine:
     def open(self, cfg):
         """cfg: {out, mics:[{dev, chan}|None x2], margin, exclusive}"""
         with self.lock:
+            ex = bool(cfg.get("exclusive"))
+            # hay micrófonos USB que tardan 10 s en despertar: el que sigue en uso no se cierra
+            sigue = not cfg.get("rescan") and self.cfg is not None and ex == bool(self.cfg.get("exclusive"))
             self.cfg = cfg
-            self.stop_streams()
+            self.stop_streams(not sigue)
             if cfg.get("rescan"):
                 self.sd._terminate()
                 self.sd._initialize()
             devs = list_devices(self.sd)
             msgs = []
-            ex = bool(cfg.get("exclusive"))
 
             def find(kind, want, default):
                 ls = devs[kind]
@@ -444,6 +446,8 @@ class Engine:
                 except Exception as e:
                     msgs.append(f"No pude abrir el micrófono {i + 1}: {e}. Revisá Configuración > Privacidad > Micrófono.")
                 self.v[i].reset_aec()
+            for d in [d for d, p in self.inputs.items() if not any(r and r.i is p for r in self.readers)]:
+                self.inputs.pop(d).close()
             dev = find("out", cfg.get("out"), devs["def_out"])
             outname = None
             if dev is None:
@@ -464,7 +468,7 @@ class Engine:
                     msgs.append(f"No pude abrir la salida de audio: {last}")
             self.tell(ev="devices", devices=devs, used=used, out=outname, msgs=msgs)
 
-    def stop_streams(self):
+    def stop_streams(self, todo=True):
         if self.out:
             try:
                 self.out.abort()
@@ -472,9 +476,10 @@ class Engine:
             except Exception:
                 pass
             self.out = None
-        for i in self.inputs.values():
-            i.close()
-        self.inputs = {}
+        if todo:
+            for i in self.inputs.values():
+                i.close()
+            self.inputs = {}
 
     # ---- vigilancia: micrófonos mudos y retardo real ----------------------
     def retardo(self, i, C):
@@ -504,6 +509,7 @@ class Engine:
         while True:
             time.sleep(1.0)
             try:
+                trabados = []
                 with self.lock:
                     for d, p in list(self.inputs.items()):
                         w0, k = mem.get(id(p), (-1, 0))
@@ -511,9 +517,14 @@ class Engine:
                         mem[id(p)] = (p.w, k)
                         if k in (4, 45):                    # hay USB que tardan 10 s en despertar: reabrirlos antes es peor
                             self.tell(ev="mudo", m=[j for j, x in enumerate(self.readers) if x and x.i is p], fin=k > 4)
-                        if k in (20, 42):
+                        if k in (14, 30, 42):               # si otro programa tocó el audio mientras despertaba, queda trabado
+                            trabados.append(p)
+                for p in trabados:                          # sin el candado: puede tardar varios segundos y la app tiene que seguir
+                    p.close()
+                    p.abrir()
+                    with self.lock:
+                        if p not in self.inputs.values():
                             p.close()
-                            p.abrir()
                 for i in (0, 1):
                     r = self.readers[i]
                     if not r or not self.playing or self.v[i].p[4] <= 0 or self.cal or self.demo or r.f0 is not None:

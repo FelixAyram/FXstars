@@ -394,8 +394,9 @@ class App:
         mel = await run(measure)
         ktask = None
         if not os.path.exists(ins + ".ok") or not os.path.exists(ins):
-            with open(ins, "wb") as fh:
-                fh.truncate(os.path.getsize(a48))
+            if not os.path.exists(ins) or os.path.getsize(ins) != os.path.getsize(a48):      # si ya está, puede estar en uso: volvieron al tema enseguida
+                with open(ins, "wb") as fh:
+                    fh.truncate(os.path.getsize(a48))
             ktask = True
         song["key"] = cancion.song_key(mel)
         song["mono"] = float(mel["width"]) < .004

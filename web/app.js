@@ -95,7 +95,7 @@ function dock() {
   if (!S) return;
   const tu = S.turnos && S.grupo.length > 1; $("#dock").replaceChildren(...(MOV ? [0] : [0, 1]).map(i => { const p = tu && i === (S.mics[0].on ? 0 : 1) ? { icon: "👥", name: S.grupo.map(x => (S.profiles.find(p => p.id === x) || {}).name).filter(Boolean).join(", ") } : prof(i), on = S.mics[i].on; return h("div", { c: "mic" + (on ? "" : " off"), style: `--c:${col(i)}`, "data-i": i },
     h("button", { c: "ic", title: "Elegir quién canta", "aria-label": `Elegir quién canta: ${p.name}`, onclick: () => tu ? turnos() : quien(i) }, AVA.cara(p)),
-    h("div", { c: "inf" }, h("b", {}, p.name), h("div", { c: "vu" }, h("i")), h("small", {}, on ? (dev && dev.used && dev.used[i] && (MOV ? `Suena por: ${dev.suena || "–"}` : dev.used[i])) || "Sin micrófono" : "Micrófono apagado")),
+    h("div", { c: "inf" }, h("b", {}, p.name), h("div", { c: "vu" }, h("i")), h("small", {}, on ? (dev && dev.used && dev.used[i] && (MOV ? `Suena por: ${dev.suena || "–"}` : (sueno.z || [])[i] || dev.used[i])) || "Sin micrófono" : "Micrófono apagado")),
     MOV ? h("button", { onclick: () => calib(0) }, "Calibrar") : h("input", { type: "checkbox", c: "sw", checked: on, title: on ? "Apagar micrófono" : "Encender micrófono", onchange: e => { const m = S.mics.map(x => ({ ...x })); m[i].on = e.target.checked; const pl = [...S.players]; if (m[i].on && !pl[i]) pl[i] = (S.profiles.find(x => x.id !== pl[1 - i]) || {}).id; if (m[i].on && !m[i].dev && dev && dev.in.length > 1) { const o = dev.used && dev.used[1 - i]; m[i].dev = (dev.in.find(d => d.name !== o && /WO Mic/i.test(d.name)) || dev.in.find(d => d.name !== o) || dev.in[0]).name } set({ mics: m, players: pl }); dock() } })) }),
     h("button", { id: "bTur", c: tu ? "on" : "", title: "Varias personas con un solo micrófono", onclick: () => turnos() }, KW("gatos"), "Turnos"),
     MOV ? "" : h("div", { id: "mode" }, [["auriculares", "Auriculares", "Te escuchás con efectos"], ["parlantes", "Parlantes", "Anti-eco activo, tu voz no sale por los parlantes"]].map(([k, t, d]) => h("button", { c: S.mode === k ? "on" : "", title: d, onclick: () => { set({ mode: k }); dock(); toast(d) } }, t))));
@@ -240,10 +240,15 @@ function arranca() { const l = song && song.lines[0]; previa = 0; if (l && l.s <
 let quit = () => { previa = 0; mute(); SND.parar(); view = "home"; vista("v-home"); send({ c: "cancel" }); $("#vid").pause(); $("#res").hidden = true; song = cur = null; api("rank").catch(() => 0); home() };
 function tick(m) {
   const t = performance.now(); if (seek.t && t - seek.t < 700 && Math.abs(m.p - seek.a) > 1.2) return; const e = now(); on = m.on;      // lo que venía de antes del salto no cuenta
-  P = Math.abs(m.p - e) > .08 || !m.on ? m.p : e + (m.p - e) * .08; PT = t; lv = m.lv; lat = m.lat;
+  P = Math.abs(m.p - e) > .08 || !m.on ? m.p : e + (m.p - e) * .08; PT = t; lv = m.lv; lat = m.lat; sueno(t);
   llega(m); HUEVO.verso(m); if (m.sc) score = m.sc;
   if (view === "home") { meters(); afinar.oye && afinar.oye(m) }
 }
+/* micrófono sin señal: hay USB que tardan 10 s en despertar, y otros están silenciados con su botón */
+const sueno = t => { if (MOV || !S) return; [0, 1].forEach(i => {
+  const e = S.mics[i].on && dev && dev.used && dev.used[i] && lv[i][0] === 0 && lv[i][1] < -118 ? 1 : 0, d = sueno[i] = e ? sueno[i] || t : 0, z = !d || t - d < 700 ? "" : t - d < 40000 ? "Despertando…" : "Sin señal: ¿está silenciado?";
+  if (z !== (sueno.z || (sueno.z = ["", ""]))[i]) { sueno.z[i] = z; const s = $(`.mic[data-i="${i}"] small`); if (s) s.textContent = z || dev.used[i]; if (z && view === "sing") toast(z[0] === "D" ? "Tu micrófono se está despertando: en unos segundos te toma" : "Tu micrófono no manda sonido: fijate si está silenciado", z[0] !== "D") }
+}) };
 function meters() {
   [0, 1].forEach(i => { const l = lv[i], w = l[0] > .001 ? clamp((20 * Math.log10(l[0]) + 60) / 60, 0, 1) * 100 : 0; for (const e of $$(`.mic[data-i="${i}"] .vu i,.vu[data-i="${i}"] i`)) { e.style.width = (S && S.mics[i].on ? w : 0) + "%"; e.className = l[0] > .97 ? "clip" : "" } const t = $(`.tuner[data-i="${i}"]`); if (t) { t.firstChild.textContent = l[2] ? nn(l[2]) : "–"; t.querySelector("i").style.left = 50 + (l[2] ? (l[2] - Math.round(l[2])) * 100 : 0) + "%" } });
 }
