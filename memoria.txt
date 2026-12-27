@@ -1,0 +1,20 @@
+12:26:08 equipo 10768 MB libres | emulador 3846 MB |  Graphics: 0 0 TOTAL PSS: 196425 TOTAL RSS: 323088 TOTAL SWAP (KB): 0 
+12:26:12 equipo 10603 MB libres | emulador 3895 MB |  Graphics: 0 0 TOTAL PSS: 180465 TOTAL RSS: 306964 TOTAL SWAP (KB): 0 
+12:26:16 equipo 10440 MB libres | emulador 4069 MB |  Graphics: 0 0 TOTAL PSS: 172362 TOTAL RSS: 304868 TOTAL SWAP (KB): 0 
+12:26:21 equipo 10305 MB libres | emulador 4203 MB |  Graphics: 0 0 TOTAL PSS: 174817 TOTAL RSS: 308168 TOTAL SWAP (KB): 0 
+12:26:25 equipo 10090 MB libres | emulador 4422 MB | 
+12:26:29 equipo 10115 MB libres | emulador 4423 MB | 
+12:26:33 equipo 10115 MB libres | emulador 4423 MB | 
+12:26:37 equipo 10116 MB libres | emulador 4423 MB | 
+12:26:41 equipo 10116 MB libres | emulador 4423 MB | 
+12:26:45 equipo 10115 MB libres | emulador 4423 MB | 
+12:26:49 equipo 10116 MB libres | emulador 4422 MB | 
+12:26:54 equipo 10117 MB libres | emulador 4422 MB | 
+12:26:58 equipo 10116 MB libres | emulador 4422 MB | 
+12:27:02 equipo 10115 MB libres | emulador 4422 MB |  Graphics: 0 0 TOTAL PSS: 23752 TOTAL RSS: 133772 TOTAL SWAP (KB): 0 
+12:27:06 equipo 10115 MB libres | emulador 4423 MB |  Graphics: 0 0 TOTAL PSS: 170779 TOTAL RSS: 302168 TOTAL SWAP (KB): 0 
+12:27:10 equipo 10099 MB libres | emulador 4438 MB |  Graphics: 0 0 TOTAL PSS: 170898 TOTAL RSS: 302984 TOTAL SWAP (KB): 0 
+12:27:14 equipo 10068 MB libres | emulador 4478 MB |  Graphics: 0 0 TOTAL PSS: 168145 TOTAL RSS: 297904 TOTAL SWAP (KB): 0 
+12:27:18 equipo 10067 MB libres | emulador 4478 MB |  Graphics: 0 0 TOTAL PSS: 168302 TOTAL RSS: 298052 TOTAL SWAP (KB): 0 
+12:27:22 equipo 10066 MB libres | emulador 4478 MB |  Graphics: 0 0 TOTAL PSS: 168302 TOTAL RSS: 298052 TOTAL SWAP (KB): 0 
+12:27:26 equipo 10066 MB libres | emulador 4478 MB |  Graphics: 0 0 TOTAL PSS: 167886 TOTAL RSS: 297636 TOTAL SWAP (KB): 0 
