@@ -97,7 +97,7 @@ function quienSos(ini) {
 function miPerfil() { if (!S || !S.profiles) return; let b = $("#yo"); const p = prof(S.mics[0].on ? 0 : 1), k = [p.id, p.name, JSON.stringify(p.avatar || p.icon)].join(); if (!b) { b = h("button", { id: "yo", title: "Cambiar de perfil", onclick: () => quienSos() }); $("header").append(b) } if (b.dataset.k === k) return; b.dataset.k = k; b.replaceChildren(p.id ? AVA.cara(p) : "👤", h("b", {}, p.name), h("span", {}, "▾")) }
 { const f = H.settings; H.settings = m => { f(m); miPerfil() }; const q = H.hello; H.hello = m => { q(m); miPerfil(); if (GUIA.salu) return; GUIA.salu = 1; let v = 0; try { v = sessionStorage.quien; sessionStorage.quien = 1 } catch (e) { } if (v || S.first || S.pregunta === false || S.profiles.length < 2) return; let n = 0; const t = setInterval(() => { if (++n > 200) return clearInterval(t); if ($("#intro") || $("#cal") || view !== "home") return; clearInterval(t); if ($("#prep").hidden) quienSos(1) }, 250) } }
 /* el micrófono está oyendo los parlantes y la app cree que hay auriculares */
-H.fuga = () => { const v = $("#fuga"); if (v) v.remove(); const c = () => e.remove(), e = h("div", { id: "fuga" }, h("span", {}, "Tu micrófono estaba escuchando los parlantes. Pasé a modo Parlantes para restar la música."), h("button", { c: "go", onclick: c }, "Perfecto"), h("button", { onclick: () => { set({ mode: "auriculares" }); c() } }, "Uso auriculares")); document.body.append(e); setTimeout(c, 20000) };
+H.fuga = () => { const v = $("#fuga"); if (v) v.remove(); const c = () => e.remove(), e = h("div", { id: "fuga" }, h("span", {}, "Tu micrófono estaba escuchando los parlantes. Pasé a modo Parlantes para restar la música."), h("button", { c: "go", onclick: c }, "Perfecto"), h("button", { onclick: () => { SAL.pon("auriculares"); c() } }, "Uso auriculares")); document.body.append(e); setTimeout(c, 20000) };
 /* ---------- sugerencias mientras escribís ---------- */
 function sugiere(inp, caja, va) {
   let t, n = 0; const pide = async () => { const q = inp.value.trim(), m = ++n, l = await api("suggest", { q, p: yo().id || "" }).catch(() => []); if (m !== n || document.activeElement !== inp) return; const N = x => x.toLowerCase(), marca = x => { const i = q ? N(x).indexOf(N(q)) : -1; return i < 0 ? [x] : [x.slice(0, i), h("mark", {}, x.slice(i, i + q.length)), x.slice(i + q.length)] }; caja.replaceChildren(...l.map(x => h("button", { type: "button", "data-t": x.t, onmousedown: e => { e.preventDefault(); inp.value = x.t; caja.hidden = true; va() } }, h("i", {}, { buscaste: "🕘", cantaste: "🎤", "te puede gustar": "💜" }[x.k] || "🔎"), h("span", {}, ...marca(x.t)), x.k ? h("small", {}, x.k) : null))); caja.hidden = !l.length };
@@ -195,3 +195,32 @@ const flojo = () => { if (flojoYa || !S) return; const i = [0, 1].find(k => S.mi
 let tomando = 0;
 const cierraIns = () => { if (tomando) { tomando = 0; send({ c: "graba", on: false, i: S.inst }) } }, tomaIns = () => { cierraIns(); if (S.record && S.modo !== "cantar") { tomando = 1; send({ c: "graba", on: true, m: S.mics[0].on ? 0 : 1 }) } };
 { const q = quit; quit = () => { cierraIns(); q() } }
+/* por dónde suena: cada modo recuerda su aparato y lo cambia la app, sin pasar por Windows */
+const SAL = {
+  cab: /aur[ií]|aud[ií]fono|head|earphone|earbud|buds|airpod|hyperx/i, vir: /fxsound|cable|vb-audio|voicemeeter|digital output|salida digital/i,
+  lista: () => (dev && dev.out || []).map(d => d.name),
+  adivina(k) { const l = SAL.lista(); return (k === "auriculares" ? l.find(n => SAL.cab.test(n)) : l.find(n => /parlante|altavo|speaker/i.test(n) && !SAL.cab.test(n) && !SAL.vir.test(n))) || null },
+  de(k) { const n = (S.sal || {})[k]; return n && SAL.lista().includes(n) ? n : SAL.adivina(k) },
+  corto: n => (n || "la de Windows").replace(/\s*\((?:\d+-\s*)?/, " · ").replace(/\)$/, "").replace(/\(R\)/g, "").replace("Audífono de los auriculares con micrófono", "Auriculares").slice(0, 34),
+  pon(k) {      // auriculares | parlantes | los dos
+    SAL.pide = k; if (!SAL.lista().length) return setTimeout(() => { if (SAL.pide === k) SAL.pon(k) }, 400);      // recién abierta: vale el último toque
+    const a = SAL.de("auriculares"), p = SAL.de("parlantes"), sal = { auriculares: a, parlantes: p }, G = S.guia || {};
+    if (k === "dos") {
+      if (!a || !p || a === p) { SAL.abre(); return toast("Elegí cuál es tu auricular y cuál tu parlante", 1) }
+      set({ sal, mode: "parlantes", out: p, guia: { ...G, on: true } }); toast("La música sale por el parlante y la guía por tu auricular")
+    } else { const n = sal[k]; set({ sal, mode: k, out: n, guia: { ...G, on: false } }); toast(`Suena por ${SAL.corto(n)}`) }
+    setTimeout(dock, 60);
+  },
+  modo: () => S.guia && S.guia.on ? "dos" : S.mode,
+  botones: () => h("div", { id: "salida" }, h("div", { id: "mode" }, [["auriculares", "Auriculares", "Todo suena en tu auricular"], ["parlantes", "Parlantes", "Todo suena en el parlante y se resta del micrófono"], ["dos", "Los dos", "Como en el escenario: la música en el parlante y la voz guía solo en tu auricular"]].map(([k, t, d]) => h("button", { c: SAL.modo() === k ? "on" : "", title: d, onclick: () => SAL.pon(k) }, t))),
+    h("button", { c: "sal", title: "Elegir el aparato, probarlo y ajustar la guía", onclick: () => SAL.abre() }, SAL.modo() === "dos" ? "Ajustar la guía ▾" : `Suena en ${SAL.corto(dev && dev.sale || S.out)} ▾`)),
+  guia(k, v) { set({ guia: { ...S.guia, [k]: v } }) },
+  deslizan: () => [slider("Voz del cantante", S.guia.voz, 0, 1.5, .05, pct, x => SAL.guia("voz", x), "Solo la escuchás vos. No sale por el parlante ni queda en la grabación."), slider("Música", S.guia.musica, 0, 1.2, .05, pct, x => SAL.guia("musica", x)), slider("Mi propia voz", S.guia.yo, 0, 1.5, .05, pct, x => SAL.guia("yo", x)), slider("Adelantar la guía", S.guia.ms, -100, 400, 5, x => x + " ms", x => SAL.guia("ms", x), "Se acomoda sola. Movelo si el auricular es Bluetooth y llega tarde.")],
+  abre() {
+    const uno = (k, t, a) => { const l = SAL.lista(), v = SAL.de(k); return h("div", { c: "aparato" }, h("b", {}, t), h("select", { "aria-label": t, onchange: e => { const sal = { auriculares: SAL.de("auriculares"), parlantes: SAL.de("parlantes"), [k]: e.target.value || null }, m = SAL.modo(); set({ sal, ...(m === k || m === "dos" && k === "parlantes" ? { out: e.target.value || null } : {}) }); setTimeout(SAL.abre, 500) } }, h("option", { value: "", selected: !v }, "La de Windows"), l.map(n => h("option", { value: n, selected: n === v }, n)))) }, G = SAL.modo() === "dos";
+    modal("Por dónde suena", uno("auriculares", "Mi auricular"), uno("parlantes", "Mi parlante"),
+      h("div", { c: "chips" }, h("button", { onclick: () => send({ c: "bip", a: "salida" }) }, G ? "Probar el parlante" : "Probar el sonido"), G ? h("button", { onclick: () => send({ c: "bip", a: "oido" }) }, "Probar el auricular") : null, h("button", { onclick: () => send({ c: "rescan" }) }, "Buscar aparatos de nuevo")),
+      G ? h("div", {}, h("h3", {}, "Lo que escuchás en tu auricular"), ...SAL.deslizan()) : h("p", {}, "Con «Los dos», la música sale por el parlante y en tu auricular escuchás al cantante de guía, como en un recital."),
+      h("button", { c: "go", onclick: () => $("#cal").remove() }, "Listo"));
+  }
+};

@@ -219,3 +219,5 @@ body:not(.noche) #top{background:linear-gradient(var(--pl),transparent)}body:not
 body.tocando:not(.ambas) #toc{top:var(--alto,64px)}
 #toba{position:relative}#toba details.mas{position:static}#toba .masg{position:absolute;left:0;right:0;top:100%;z-index:20;margin-top:6px;padding:12px;max-height:min(46vh,420px);border:1px solid var(--ma);border-radius:18px;background:var(--pan);box-shadow:0 14px 34px #0005}.ambas #toba .masg{max-height:min(34vh,300px)}.ambas #toba .masg .gru .chips{flex-wrap:wrap}
 #toc{isolation:isolate}
+#salida{display:grid;gap:4px;justify-items:center}#salida .sal{border:0;background:none;box-shadow:none;font-size:14px;padding:2px 8px;color:var(--tx);max-width:330px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.aparato{display:grid;gap:4px;margin:10px 0}.aparato select{width:100%}
+#mix:not([hidden])~#skip{visibility:hidden}#mix{z-index:12}#skip{z-index:3}

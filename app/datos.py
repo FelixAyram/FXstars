@@ -40,7 +40,8 @@ def base_settings():
                 turnos=False, grupo=[], saltar=False, corte=True, fx=.7, musica=.35, botones=.6, intro=True, estilo="pradera", pastel=True, margen=[-9, -9], carpetas=[],
                 modo="cantar", inst="ukelele", texto=1.15, vozmia=True, latino=False, nombres=True, partir=False, competi=False, parlante=[None, None],
                 rival="", album=[], cuarta=True, vozmeme=True, tema="claro",
-                vercanto="todo", compas=True, pregunta=True, oido={}, buscado={})
+                vercanto="todo", compas=True, pregunta=True, oido={}, buscado={},
+                sal=dict(auriculares=None, parlantes=None), guia=dict(on=False, voz=.9, musica=.3, yo=0, ms=0))
 
 
 class Store:

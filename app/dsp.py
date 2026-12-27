@@ -686,6 +686,21 @@ def mix_song(orig, inst, pos, vocal, gain, fade, step, playing, L, R):
     return pos, fade
 
 
+@njit(cache=True, nogil=True, fastmath=True)
+def mix_guia(orig, inst, pos, voz, musica, f0, f1, L, R, r0, r1):
+    """Para el auricular: la voz del cantante (lo que tiene el disco y no la pista) y algo de música. f: fundido del tema;
+    r: rampa propia, para cambiar de lugar sin que se note."""
+    n = orig.shape[0]
+    for i in range(B):
+        p = pos + i
+        if p < 0 or p >= n:
+            continue
+        u = (i + 1) / B
+        g = (f0 + (f1 - f0) * u) * (r0 + (r1 - r0) * u)
+        L[i] += g * (voz * (orig[p, 0] - inst[p, 0]) + musica * inst[p, 0])
+        R[i] += g * (voz * (orig[p, 1] - inst[p, 1]) + musica * inst[p, 1])
+
+
 SALTO = 5 * B                              # 27 ms: cada cuánto se empalma al tocar más lento
 
 

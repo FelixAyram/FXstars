@@ -36,6 +36,7 @@
 - Entrada en calor con temporizador, cuenta de tres, velocidad de 40 a 100 %, y botones para volver, avanzar o empezar de nuevo.
 - Si el micrófono escucha los parlantes, la app lo nota y pasa sola a modo Parlantes. Menos ruido de teclado y ventilador.
 - Botón para escuchar tu micrófono, y aviso si quedó casi apagado.
+- **Auriculares, Parlantes o Los dos** se cambian desde la app. Con «Los dos», la música sale por el parlante y la voz guía del cantante solo por tu auricular, como en un recital.
 - "¿Quién sos?" al abrir, sugerencias al buscar, compás visual y otras versiones de cada tema.
 
 Si ya tenías la app, instalá esta encima: tus perfiles, puntajes y grabaciones se conservan.

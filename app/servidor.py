@@ -295,7 +295,13 @@ class App:
         self.eng("rt", ms=s["rt"])
         for i in (0, 1):
             self.eng("offs", m=i, ms=s["offs"][i])
-        self.eng("open", cfg=dict(out=s["out"], mics=self.mics(), margin=s["margin"], exclusive=s["exclusive"], rescan=rescan))
+        self.eng("open", cfg=dict(out=s["out"], mics=self.mics(), margin=s["margin"], exclusive=s["exclusive"], rescan=rescan,
+                                  oido=s["sal"].get("auriculares") if s["guia"].get("on") else None))
+        self.guiar()
+
+    def guiar(self):
+        if not MOVIL:
+            self.eng("guia", p={k: v for k, v in self.st.s["guia"].items() if k != "on"})
 
     def voice(self, i):
         s = self.st.s
@@ -1086,15 +1092,17 @@ class App:
                     self.cast(dict(ev="toast", bad=True, msg=friendly(e)))
             self.ktask = asyncio.ensure_future(tr())       # en segundo plano: no frena otros comandos
         elif c == "set":
-            old = json.dumps([s["out"], s["mics"], s["margin"], s["exclusive"]])
+            oye = lambda: json.dumps([s["out"], s["mics"], s["margin"], s["exclusive"], s["guia"].get("on"), s["guia"].get("on") and s["sal"].get("auriculares")])
+            old = oye()
             for k, v in m["s"].items():
                 if k in s and k not in ("usdb_pw", "yt", "profiles", "carpetas", "parlante", "buscado"):
                     s[k] = v
             self.st.save()
-            if json.dumps([s["out"], s["mics"], s["margin"], s["exclusive"]]) != old:
+            if oye() != old:
                 self.apply_audio()
             else:
                 self.apply_voice()
+                self.guiar()
                 self.eng("mix", p=s["mix"])
                 self.eng("rt", ms=s["rt"])
                 for i in (0, 1):
@@ -1135,6 +1143,8 @@ class App:
                 while len(d) > 150:
                     d.pop(min(d, key=lambda k: (d[k][0], d[k][1])))
                 self.st.save()
+        elif c == "bip" and not MOVIL:
+            self.eng("bip", a=m.get("a"))
         elif c == "graba":                                    # el ukelele de la casa, para aprender cómo suena
             if m.get("on"):
                 self.eng("graba", m=int(m.get("m", 0)))

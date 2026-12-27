@@ -15,7 +15,7 @@ import wave
 import numpy as np
 
 from . import calibrar
-from .dsp import (B, DEC, DEFAULTS, FS, NYIN, PART, Reverb, VoiceState, delay_block, limiter, mix_song, empalme, SALTO, resample_read)
+from .dsp import (B, DEC, DEFAULTS, FS, NYIN, PART, Reverb, VoiceState, delay_block, limiter, mix_guia, mix_song, empalme, SALTO, resample_read)
 from .huella import Armonicos, timbre
 
 RSZ = 1 << 16
@@ -63,6 +63,10 @@ def mix_rec(r, g):
 
 
 HAN = np.hanning(1 << 17)
+
+
+PRUEBA = np.concatenate([np.sin(2 * np.pi * f * np.arange(9600) / FS) * np.exp(-np.arange(9600) / 2600) * np.minimum(1, np.arange(9600) / 200) * .22
+                         for f in (523.25, 659.26, 783.99)])
 
 
 class Input:
@@ -153,8 +157,64 @@ class Reader:
             e = self.fill - self.meta
             self.drift = max(-4e-4, min(4e-4, self.drift + 6e-11 * e))
             rate += self.drift + max(-3e-4, min(3e-4, 1e-6 * e))
+        self.q = (self.r, rate)
         self.r = resample_read(self.i.ring[self.chan], w, self.r, rate, self.buf)
         return self.buf
+
+
+class Oido:
+    """El auricular de quien canta: segunda salida, con su propio reloj. Recibe lo que arma el motor y lo lee a su ritmo."""
+
+    def __init__(self, sd, dev, margin):
+        self.ring = np.zeros((2, RSZ))
+        self.w = 0
+        self.lat = 0.02
+        self.rd = Reader(self, 0, margin)
+        self.der = np.zeros(B)
+        self.resto = np.zeros((0, 2), np.float32)
+        self.lim = np.ones(1)
+        self.adel = None                       # cuántas muestras hay que adelantar la guía para que coincida con el parlante
+        self.st = sd.OutputStream(device=dev, channels=2, samplerate=FS, blocksize=B, dtype="float32", latency="low",
+                                  callback=self.cb, extra_settings=_extra(sd, dev, False))
+        self.st.start()
+        self.lat = self.st.latency
+
+    def pone(self, L, R):
+        limiter(L, R, self.lim)
+        j = self.w & (RSZ - 1)
+        self.ring[0, j:j + B] = L
+        self.ring[1, j:j + B] = R
+        self.w += B
+
+    def bloque(self):
+        rd = self.rd
+        rd.q = None
+        a = rd.read()
+        if rd.q is None:
+            self.der[:] = 0
+        else:
+            resample_read(self.ring[1], self.w, rd.q[0], rd.q[1], self.der)
+        return np.stack([a, self.der], 1).astype(np.float32)
+
+    def cb(self, out, n, t, status):
+        d = t.outputBufferDacTime - t.currentTime
+        if 0 < d < .8:
+            self.lat += .02 * (d - self.lat)
+        try:
+            y = self.resto
+            while len(y) < n:
+                y = np.concatenate([y, self.bloque()])
+            out[:, :2] = y[:n]
+            self.resto = y[n:]
+        except Exception:
+            out[:] = 0
+
+    def close(self):
+        try:
+            self.st.abort()
+            self.st.close()
+        except Exception:
+            pass
 
 
 def _extra(sd, dev, exclusive):
@@ -192,6 +252,10 @@ class Engine:
         self.readers = [None, None]
         self.inputs = {}
         self.out = None
+        self.oido = None                       # auricular aparte: guía para quien canta
+        self.gu = dict(voz=.9, musica=.3, yo=0.0, ms=0.0)
+        self.gL, self.gR = np.zeros(B), np.zeros(B)
+        self.bip = None
         self.rev = Reverb()
         self.dl = np.zeros((2, FS * 2))
         self.dls = np.array([float(FS * 2)])
@@ -278,21 +342,26 @@ class Engine:
         p0 = self.pos
         suena = self.playing and self.salto is None         # para saltar baja 20 ms, cambia de lugar y vuelve a subir
         song_on = self.playing or self.fade > 0
+        oi, gL, gR, f0, lento = self.oido, self.gL, self.gR, self.fade, None
+        gL[:] = 0
+        gR[:] = 0
+        voc = 0.0 if oi else g["vocal"]                     # la voz del cantante va solo al auricular
         if song_on:
             if self.vel < .995:
                 if not self.lq:
                     self.sigue = empalme(self.orig, self.inst, int(self.pos), self.sigue, self.lo, self.li)
                     self.lq = SALTO // B
                 k = SALTO - self.lq * B
-                n, self.fade = mix_song(self.lo[k:k + B], self.li[k:k + B], 0, g["vocal"], g["song"] * self.sgain, self.fade, 1 / 960, suena, L, R)
+                n, self.fade = mix_song(self.lo[k:k + B], self.li[k:k + B], 0, voc, g["song"] * self.sgain, self.fade, 1 / 960, suena, L, R)
                 self.lq -= 1
+                lento = k
                 n = n * self.vel + self.resto
                 self.resto = n % 1
                 self.pos = min(len(self.orig), self.pos + int(n))
             else:
                 self.sigue = -1
                 self.lq = 0
-                self.pos, self.fade = mix_song(self.orig, self.inst, self.pos, g["vocal"], g["song"] * self.sgain,
+                self.pos, self.fade = mix_song(self.orig, self.inst, self.pos, voc, g["song"] * self.sgain,
                                                self.fade, 1 / 960, suena, L, R)
             if suena and self.pos >= len(self.orig):
                 self.playing = False
@@ -300,6 +369,8 @@ class Engine:
         if self.salto is not None and self.fade <= 0:
             self.pos, self.salto = self.salto, None
             self.sigue, self.lq = -1, 0
+        if oi and song_on:
+            self.guia(oi, p0, f0, lento)
         rec = self.rec if song_on else None
         if rec is not None:                         # música y voces por separado: la voz va aunque no salga por los parlantes
             rec["m"].append(np.stack([L, R], 1).astype(np.float32))
@@ -351,6 +422,9 @@ class Engine:
                 nv[i] = np.stack([v.dry, v.wet], 1).astype(np.float32)
                 rec["lat"][i].append(self.lat(i))
                 rec["p"][i] = (v.p[2], v.p[26], v.p[27])
+            if oi and v.p[3] <= 0 and self.gu["yo"] > 0:
+                gL += v.dry * self.gu["yo"]
+                gR += v.dry * self.gu["yo"]
             if v.p[3] > 0 or v.p[1] <= 0:
                 continue
             # acople: voz fuerte y sostenida sin pausas, creciendo -> baja sola hasta que corta
@@ -372,9 +446,17 @@ class Engine:
         L *= g["master"]
         R *= g["master"]
         c = self.cal
+        if self.bip is not None and c is None:              # «Probar»: tres notitas por la salida pedida
+            a, k = self.bip
+            s = PRUEBA[k:k + B]
+            for y in (gL, gR) if a == "oido" and oi else (L, R):
+                y[:len(s)] += s
+            self.bip = (a, k + B) if k + B < len(PRUEBA) else None
         if c is not None:
             L[:] = 0
             R[:] = 0
+            gL[:] = 0
+            gR[:] = 0
             q = c["pos"]
             s = c["sig"][q:q + B]
             L[:len(s)] = s
@@ -383,11 +465,33 @@ class Engine:
             if q >= len(c["sig"]):
                 self.cal = None
                 threading.Thread(target=self.finish_cal, args=(c,), daemon=True).start()
+        if oi:
+            gL *= g["master"]
+            gR *= g["master"]
+            oi.pone(gL, gR)
         self.pk = max(self.pk * 0.9, limiter(L, R, self.lim))
         j = self.hw & (HS - 1)
         self.hist[0, j:j + B] = L
         self.hist[1, j:j + B] = R
         self.hw += B
+
+    def guia(self, oi, p0, f0, lento):
+        """La guía suena adelantada lo justo para que, con el retardo de cada aparato, llegue junto con el parlante."""
+        u, L, R = self.gu, self.gL, self.gR
+        voz, mus = u["voz"] * self.sgain * .8, u["musica"] * self.sgain * .8
+        if lento is not None:                               # más despacio: el pedacito ya está armado, no hay cómo adelantarlo
+            mix_guia(self.lo[lento:lento + B], self.li[lento:lento + B], 0, voz, mus, f0, self.fade, L, R, 1.0, 1.0)
+            return
+        q = int((oi.lat - self.outlat) * FS + oi.rd.fill + u["ms"] * FS / 1000)
+        a = oi.adel
+        if a is None or oi.rd.f0 is not None:               # todavía midiendo el colchón
+            a = oi.adel = q
+        if abs(q - a) > 240:                                # cambió de verdad (más de 5 ms): pasa de uno a otro en un bloque
+            mix_guia(self.orig, self.inst, int(p0) + a, voz, mus, f0, self.fade, L, R, 1.0, 0.0)
+            mix_guia(self.orig, self.inst, int(p0) + q, voz, mus, f0, self.fade, L, R, 0.0, 1.0)
+            oi.adel = q
+        else:
+            mix_guia(self.orig, self.inst, int(p0) + a, voz, mus, f0, self.fade, L, R, 1.0, 1.0)
 
     dtail = 0
     ncal = 0                                # cuántas calibraciones se pidieron o cancelaron
@@ -501,9 +605,25 @@ class Engine:
                         last = er
                 else:
                     msgs.append(f"No pude abrir la salida de audio: {last}")
-            self.tell(ev="devices", devices=devs, used=used, out=outname, msgs=msgs)
+            oido = None
+            if cfg.get("oido") and self.out:
+                try:
+                    k = next((d for d in devs["out"] if d["name"] == cfg["oido"]), None)
+                    if k is None:
+                        msgs.append(f"No encuentro el auricular «{cfg['oido']}».")
+                    elif k["name"] == outname:
+                        msgs.append("El auricular y el parlante son el mismo aparato: elegí otro para uno de los dos.")
+                    else:
+                        self.oido = Oido(self.sd, k["id"], max(480, int(cfg.get("margin", 384))))
+                        oido = k["name"]
+                except Exception as er:
+                    msgs.append(f"No pude abrir el auricular: {er}")
+            self.tell(ev="devices", devices=devs, used=used, out=outname, sale=outname, oido=oido, msgs=msgs)
 
     def stop_streams(self, todo=True):
+        o, self.oido = self.oido, None
+        if o:
+            o.close()
         if self.out:
             try:
                 self.out.abort()
@@ -647,6 +767,10 @@ class Engine:
             self.v[m["m"]].set(m["p"])
         elif c == "mix":
             self.g.update({k: float(v) for k, v in m["p"].items() if k in self.g})
+        elif c == "guia":
+            self.gu.update({k: float(v) for k, v in m["p"].items() if k in self.gu})
+        elif c == "bip":
+            self.bip = (m.get("a"), 0)
         elif c == "offs":
             self.offs[m["m"]] = float(m["ms"])
         elif c == "rt":
@@ -777,6 +901,28 @@ class Engine:
         a, b, c = d[j - 1:j + 2]
         return float(69 + 12 * np.log2(16000 / (j + .5 * (a - c) / (a - 2 * b + c + 1e-12)) / 440)), float(min(1, b))
 
+    def embudo(self, m, c):
+        """Seguimiento de la nota, idea del «embudo» de FelixTune: moverse poco es fácil; para saltar a otra nota hay que
+        sonar muy claro o repetirse. Un cuadro confuso no borra la nota que venía."""
+        p, q, veces, vacio = getattr(self, "emb", (0.0, 0.0, 0, 0))
+        if c < .4:
+            vacio += 1
+            if p and vacio < 3:
+                self.emb = (p, q, veces, vacio)
+                return p, .6
+            self.emb = (0.0, 0.0, 0, vacio)
+            return m, c
+        if p and abs(m - p) < .8:
+            p += .6 * (m - p)
+            self.emb = (p, 0.0, 0, 0)
+            return p, max(c, .6)
+        veces = veces + 1 if abs(m - q) < .6 else 1
+        if c > .8 or veces > 1:
+            self.emb = (m, 0.0, 0, 0)
+            return m, c
+        self.emb = (p, m, veces, 0)
+        return m, min(c, .45)
+
     def croma(self, i, calma=False):
         """Cuánto suena cada una de las doce notas en el micrófono, de 0 a 99. En self.notas, cada nota en su octava."""
         if not hasattr(self, "mapa"):
@@ -793,7 +939,7 @@ class Engine:
         if calma:                                    # nadie toca: se aprende el ventilador, la compu, la calle
             self.fondo[i] += .08 * (np.convolve(m * m, np.ones(9) / 9, "same") / 3071.6 - self.fondo[i])
         m *= np.sqrt(np.maximum(0, 1 - 2.5 * 3071.6 * self.fondo[i] / (m * m + 1e-20)))
-        self.sola = self.mono(self.m16[i][-3072:], self.fondo[i])
+        self.sola = self.embudo(*self.mono(self.m16[i][-3072:], self.fondo[i]))
         pico = np.zeros(len(m))                      # solo picos: el derrame de la nota de al lado no cuenta
         q = np.flatnonzero((m[1:-1] >= m[:-2]) & (m[1:-1] > m[2:])) + 1
         pico[q] = m[q]
