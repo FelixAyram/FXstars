@@ -689,10 +689,14 @@ class App:
         elif c == "pause":
             self.eng("pause")
         elif c == "restart":
+            if m.get("quieto"):                         # primero la cuenta regresiva: la música la larga la pantalla
+                self.eng("pause")
             self.eng("seek", t=0)
             self.build()
-            self.eng("rec", on=bool(s["record"]), en=REC)
-            self.eng("play")
+            self.eng("rec", on=False, en=REC)
+            if not m.get("quieto"):
+                self.eng("rec", on=bool(s["record"]), en=REC)
+                self.eng("play")
         elif c == "seek":
             self.eng("seek", t=float(m["t"]))
             if self.game:
@@ -741,6 +745,9 @@ class App:
             self.cast(dict(ev="settings", s=self.pub()))
         elif c in ("perfil", "perfilx"):
             self.st.edit_profile(m) if c == "perfil" else self.st.del_profile(m["id"])
+            self.cast(dict(ev="settings", s=self.pub()))
+        elif c == "examen":
+            self.st.examen(m["id"], m["notas"])
             self.cast(dict(ev="settings", s=self.pub()))
         elif c == "carpeta":
             x = self.st.carpeta(m)

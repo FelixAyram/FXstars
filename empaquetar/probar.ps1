@@ -14,12 +14,12 @@ public class Ven {
 function Foto($n) { $r = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object Drawing.Bitmap $r.Width, $r.Height; [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $r.Size); $b.Save((Join-Path (Resolve-Path $sal) "$n.png")) }
 $p = Start-Process dist\Karaoke-Fstars-Instalador.exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS="escritorio"' -PassThru -Wait
 if ($p.ExitCode -or -not (Test-Path "$app\Karaoke Fstars.exe")) { Falla "instalador $($p.ExitCode)" }
-if (-not (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Karaoke Fstars.lnk")) { Falla 'sin acceso directo' }
+if (-not (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Canto de Hadas.lnk")) { Falla 'sin acceso directo' }
 $pyc = (Get-Command python).Source
 $env:PATH = "$env:WINDIR\System32;$env:WINDIR"
 $antes = @(Get-ChildItem "$app\app\__pycache__\*.nbc").Count
 $t = [Diagnostics.Stopwatch]::StartNew(); $p = Start-Process "$app\Karaoke Fstars.exe" -PassThru
-do { Start-Sleep -Milliseconds 200; $h = [Ven]::FindWindow([NullString]::Value, 'Karaoke Fstars') } while ($h -eq 0 -and $t.Elapsed.TotalSeconds -lt 120 -and -not $p.HasExited)
+do { Start-Sleep -Milliseconds 200; $h = [Ven]::FindWindow([NullString]::Value, 'Canto de Hadas') } while ($h -eq 0 -and $t.Elapsed.TotalSeconds -lt 120 -and -not $p.HasExited)
 if ($h -eq 0) { Foto 'falla'; Falla 'no aparecio la ventana' }
 "Ventana en {0:n1} s" -f $t.Elapsed.TotalSeconds
 Start-Sleep 12; Foto 'abierta'
@@ -34,7 +34,7 @@ $despues = @(Get-ChildItem "$app\app\__pycache__\*.nbc").Count
 Start-Sleep 2; if (Get-Process pythonw -EA 0) { Falla 'quedaron procesos' }
 
 # --- se actualiza sola: una "versión 9.9.9" servida desde esta máquina (es el mismo instalador)
-function Ventana($seg) { $t = [Diagnostics.Stopwatch]::StartNew(); do { Start-Sleep -Milliseconds 300; $h = [Ven]::FindWindow([NullString]::Value, 'Karaoke Fstars') } while ($h -eq 0 -and $t.Elapsed.TotalSeconds -lt $seg); $h }
+function Ventana($seg) { $t = [Diagnostics.Stopwatch]::StartNew(); do { Start-Sleep -Milliseconds 300; $h = [Ven]::FindWindow([NullString]::Value, 'Canto de Hadas') } while ($h -eq 0 -and $t.Elapsed.TotalSeconds -lt $seg); $h }
 function Hasta($seg, $que, $si) { $t = [Diagnostics.Stopwatch]::StartNew(); while (-not (& $si)) { if ($t.Elapsed.TotalSeconds -gt $seg) { Foto 'falla'; Falla $que }; Start-Sleep -Milliseconds 400 }; "$que en {0:n0} s" -f $t.Elapsed.TotalSeconds | Out-Host }
 $ins = Get-Item dist\Karaoke-Fstars-Instalador.exe
 @{tag_name = 'v9.9.9'; assets = @(@{name = 'Karaoke-Fstars-Instalador.exe'; size = $ins.Length; digest = 'sha256:' + (Get-FileHash $ins).Hash.ToLower(); browser_download_url = 'http://127.0.0.1:8123/Karaoke-Fstars-Instalador.exe'})} | ConvertTo-Json -Depth 5 | Set-Content dist\nueva.json -Encoding ascii

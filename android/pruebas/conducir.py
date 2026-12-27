@@ -121,7 +121,7 @@ async def main():
                 di("segunda vez lista en", await hasta("view==='sing'", 90))
                 await js("quit();1")
                 await asyncio.sleep(.5)
-            for t in ("carpetas", "ranking", "grabaciones", "perfiles", "ajustes"):
+            for t in ("carpetas", "afinar", "ranking", "grabaciones", "perfiles", "ajustes"):
                 await js(f"document.querySelector('[data-t={t}]').click();1")
                 await asyncio.sleep(.9)
                 await foto(t)

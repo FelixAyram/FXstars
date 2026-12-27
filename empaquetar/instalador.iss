@@ -3,7 +3,7 @@
 #endif
 [Setup]
 AppId={{6B0D0E0C-7C63-4E0B-9B7B-0F57A2B5C1F5}
-AppName=Karaoke Fstars
+AppName=Canto de Hadas
 AppVersion={#Version}
 AppPublisher=FelixAyram
 AppPublisherURL=https://github.com/FelixAyram/Karaoke-Fstars
@@ -18,7 +18,7 @@ OutputDir=..\dist
 OutputBaseFilename=Karaoke-Fstars-Instalador
 SetupIconFile=..\web\icono.ico
 UninstallDisplayIcon={app}\Karaoke Fstars.exe
-UninstallDisplayName=Karaoke Fstars
+UninstallDisplayName=Canto de Hadas
 WizardStyle=modern
 Compression=lzma2/max
 SolidCompression=yes
@@ -35,16 +35,19 @@ Name: "escritorio"; Description: "Crear un acceso directo en el escritorio"
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\python"
 Type: filesandordirs; Name: "{app}\app"
+; el nombre anterior de la app
+Type: files; Name: "{autoprograms}\Karaoke Fstars.lnk"; Check: not Portatil
+Type: files; Name: "{autodesktop}\Karaoke Fstars.lnk"; Check: not Portatil
 
 [Files]
 Source: "..\dist\Karaoke Fstars\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Karaoke Fstars"; Filename: "{app}\Karaoke Fstars.exe"; AppUserModelID: "fstars.karaoke"; Check: not Portatil
-Name: "{autodesktop}\Karaoke Fstars"; Filename: "{app}\Karaoke Fstars.exe"; AppUserModelID: "fstars.karaoke"; Tasks: escritorio; Check: not Portatil
+Name: "{autoprograms}\Canto de Hadas"; Filename: "{app}\Karaoke Fstars.exe"; AppUserModelID: "fstars.karaoke"; Check: not Portatil
+Name: "{autodesktop}\Canto de Hadas"; Filename: "{app}\Karaoke Fstars.exe"; AppUserModelID: "fstars.karaoke"; Tasks: escritorio; Check: not Portatil
 
 [Run]
-Filename: "{app}\Karaoke Fstars.exe"; Description: "Abrir Karaoke Fstars"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Karaoke Fstars.exe"; Description: "Abrir Canto de Hadas"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\Karaoke Fstars.exe"; Parameters: "--actualizado"; Flags: nowait skipifnotsilent; Check: Abrir
 
 [UninstallDelete]

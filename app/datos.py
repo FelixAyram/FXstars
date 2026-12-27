@@ -89,6 +89,13 @@ class Store:
             p["color"] = m["color"]
         self.save()
 
+    def examen(self, pid, notas):
+        """Último examen de voz: nota, % dentro de la nota, desvío y temblor en centésimas."""
+        p = self.profile(pid)
+        if p and notas:
+            p["examen"] = dict(t=int(time.time()), notas=[[int(max(-1200, min(1200, x))) for x in n[:4]] for n in notas[:40]])
+            self.save()
+
     def del_profile(self, pid):
         s = self.s
         if len(s["profiles"]) < 2 or not self.profile(pid):

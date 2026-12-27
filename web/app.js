@@ -38,7 +38,7 @@ const H = {
 };
 
 /* ---------- inicio ---------- */
-$("#tabs").onclick = e => { const bt = e.target.closest("button"), t = bt && bt.dataset.t; if (!t) return; $$("#tabs button").forEach(b => b.classList.toggle("on", b === bt)); $$(".tab").forEach(s => s.classList.toggle("on", s.id === t)); if (t !== "grabaciones") callar(); ({ buscar: home, carpetas, ranking, grabaciones, perfiles, ajustes: settings })[t]() };
+$("#tabs").onclick = e => { const bt = e.target.closest("button"), t = bt && bt.dataset.t; if (!t) return; $$("#tabs button").forEach(b => b.classList.toggle("on", b === bt)); $$(".tab").forEach(s => s.classList.toggle("on", s.id === t)); if (t !== "grabaciones") callar(); if (t !== "afinar") { AF.corre++; INS.calla(); clearInterval(AF.metro); AF.metro = 0 } ({ buscar: home, carpetas, afinar, ranking, grabaciones, perfiles, ajustes: settings })[t]() };
 const card = v => h("div", { c: "wrap" }, h("button", { c: "card", onclick: () => start(v), onmouseenter: () => { clearTimeout(card.t); card.t = setTimeout(() => send({ c: "prefetch", id: v.id }), 300) } },
   h("div", { c: "im" + (v.thumb ? "" : " sin"), style: v.thumb ? `background-image:url("${encodeURI(v.thumb)}")` : "" }, v.dur ? h("i", {}, mmss(v.dur)) : null, v.chart ? h("b", { title: "Tiene partitura UltraStar hecha a mano" }, "★ Con partitura") : null),
   h("strong", {}, v.song || v.title), h("span", {}, v.artist || v.channel || "", v.best ? ` · récord ${v.best}` : "")),
@@ -53,6 +53,7 @@ function drawQueue() { const q = $("#queue"); q.hidden = !queue.length; q.replac
 const next = () => { const v = queue.shift(); drawQueue(); v && start(v) };
 let sq = 0;
 async function search() {
+  HUEVO.texto($("#q").value);
   const q = $("#q").value.trim(); if (!q) { $("#results").dataset.q = ""; return home() } $("#sug").hidden = true; clearTimeout(sugT); const n = ++sq, r = $("#results"); r.dataset.q = q; $("#fil").hidden = false; r.replaceChildren(h("p", { c: "load" }, espera()));
   try {
     const d = await api("search", { q: q + FIL.mas() }); if (n !== sq) return; r.replaceChildren();
@@ -167,7 +168,7 @@ async function grabaciones() {
 }
 const ICONS = [..."🎤🎧🎸🎷🥁🎹🎻🎺🔥⭐🌙🌈⚡💎👑🚀🦊🐸🦄🐱🐶🐼🐯🐧🦁🐙🦋🌵🌸🍕🍓🍩⚽🎮😎🤠👻🤖👽🥷"];
 const primera = t => Intl.Segmenter ? [...new Intl.Segmenter("es").segment(t.trim())].map(x => x.segment)[0] || "" : t.trim().slice(0, 8);      // un emoji puede ser varias letras
-const nuevo = () => { const u = S.profiles.map(p => p.color), n = u.length, p = { id: "p" + Date.now(), name: "Cantante " + (n + 1), color: S.colors.find(c => !u.includes(c)) || S.colors[n % S.colors.length], icon: ICONS[n % ICONS.length] }; send({ c: "perfil", ...p }); S.profiles.push({ ...p, xp: 0 }); return p.id };
+const nuevo = () => { const u = S.profiles.map(p => p.color), n = u.length, p = { id: "p" + Date.now(), name: "Cantante " + (n + 1), color: S.colors.find(c => !u.includes(c)) || S.colors[n % S.colors.length], icon: ICONS[n % ICONS.length] }; send({ c: "perfil", ...p }); S.profiles.push({ ...p, xp: 0 }); setTimeout(() => HUEVO("nacer"), 700); return p.id };
 const num = x => Math.round(x || 0).toLocaleString("es-AR"), nota8 = m => `${nn(m)}${Math.floor(Math.round(m) / 12) - 1}`;
 let psel = null, pn = 0;
 async function perfiles() {
@@ -175,7 +176,7 @@ async function perfiles() {
   const p = S.profiles.find(x => x.id === psel), s = await api("stats", { p: psel }).catch(() => null); if (n !== pn) return; if (!s) return v.replaceChildren(h("p", { c: "load" }, "No pude leer las estadísticas."));
   const up = o => send({ c: "perfil", id: psel, ...o }), [l, f] = level(p.xp || 0), ir = id => { psel = id; perfiles() }, tile = (t, x) => h("div", {}, h("b", {}, x), h("span", {}, t));
     v.replaceChildren(h("div", { c: "cant" }, S.profiles.map(x => h("button", { c: x.id === psel ? "on" : "", style: `--c:${x.color}`, onclick: () => ir(x.id) }, h("i", {}, x.icon), h("span", {}, h("b", {}, x.name), h("small", {}, `Nivel ${level(x.xp || 0)[0]}`)))), h("button", { onclick: () => { psel = nuevo(); perfiles.foco = true; perfiles() } }, h("i", {}, "+"), h("span", {}, h("b", {}, "Nuevo cantante")))),
-    h("div", { c: "cols", style: `--c:${p.color}` }, h("div", { c: "panel" }, h("div", { c: "prof" }, h("div", { c: "ic" }, p.icon), h("div", { style: "flex:1;min-width:0" }, h("label", { c: "campo" }, "Nombre", h("input", { type: "text", id: "pnom", value: p.name, maxLength: 24, onfocus: e => e.target.select(), oninput: e => { clearTimeout(up.t); const x = e.target.value; up.t = setTimeout(() => x.trim() && up({ name: x }), 400) }, onkeydown: e => e.key === "Enter" && e.target.blur(), onblur: e => { clearTimeout(up.t); perfiles.quieto = Date.now() + 300; const x = e.target.value; if (!x.trim()) e.target.value = p.name; else if (x !== p.name) up({ name: x }) } })), h("div", { c: "xp", title: `${num(p.xp)} de experiencia` }, h("i", { style: `width:${f * 100}%` })), h("small", {}, `Nivel ${l} · ${num(p.xp)} de experiencia`))),
+    h("div", { c: "cols", style: `--c:${p.color}` }, h("div", { c: "panel" }, h("div", { c: "prof" }, h("div", { c: "ic" }, p.icon), h("div", { style: "flex:1;min-width:0" }, h("label", { c: "campo" }, "Nombre", h("input", { type: "text", id: "pnom", value: p.name, maxLength: 24, onfocus: e => e.target.select(), oninput: e => { clearTimeout(up.t); const x = e.target.value; const o = $(".cant .on b"); if (o && x.trim()) o.textContent = x; up.t = setTimeout(() => x.trim() && up({ name: x }), 400) }, spellcheck: false, autocomplete: "off", onkeydown: e => { if (e.key === "Enter") e.target.blur() }, onblur: e => { clearTimeout(up.t); perfiles.quieto = Date.now() + 300; const x = e.target.value; if (!x.trim()) e.target.value = p.name; else if (x !== p.name) up({ name: x }) } })), h("div", { c: "xp", title: `${num(p.xp)} de experiencia` }, h("i", { style: `width:${f * 100}%` })), h("small", {}, `Nivel ${l} · ${num(p.xp)} de experiencia`))),
       h("h4", {}, "Ícono"), h("div", { c: "chips icos" }, ICONS.map(x => h("button", { c: x === p.icon ? "on" : "", "aria-label": "Ícono " + x, onclick: () => up({ icon: x }) }, x)), h("input", { type: "text", placeholder: "Otro", "aria-label": "Otro emoji", title: MOV ? "Escribí un emoji" : "Escribí un emoji (Windows + punto)", value: ICONS.includes(p.icon) ? "" : p.icon, onchange: e => { const x = primera(e.target.value); e.target.blur(); if (x) up({ icon: x }) } })),
       h("h4", {}, "Color"), h("div", { c: "chips" }, S.colors.map((c, k) => h("button", { c: "col" + (c === p.color ? " on" : ""), "aria-label": `Color ${k + 1}`, style: `background:${c}`, onclick: () => up({ color: c }) }))),
       h("div", { c: "line" }, (MOV ? [0] : [0, 1]).map(i => h("button", { c: S.players[i] === p.id ? "on" : "", onclick: () => canta(i, p.id) }, S.players[i] === p.id ? (MOV ? "✓ Canta ahora" : `✓ Micrófono ${i + 1}`) : MOV ? "Que cante" : `Usar en el micrófono ${i + 1}`)),
@@ -183,7 +184,7 @@ async function perfiles() {
       h("div", { c: "panel" }, h("h3", {}, "Estadísticas"), s.n ? [h("div", { c: "tiles" }, tile("Mejor puntaje", num(s.best)), tile("Promedio", num(s.avg)), tile("Afinación media", Math.round(s.acc) + " %"), tile(s.n === 1 ? "Vez que cantó" : "Veces que cantó", num(s.n)), tile(s.songs === 1 ? "Canción distinta" : "Canciones distintas", num(s.songs)), tile("Temas donde va primero", num(s.records))),
         h("dl", {}, [["Versos perfectos", num(s.perfect)], ["Notas doradas", num(s.gold)], ["Notas clavadas", num(s.notas[4])], ["Mejor racha de notas", num(s.racha)], ["Mejor racha de versos", num(s.combo)], s.artist ? ["Lo que más canta", s.artist] : null].filter(Boolean).map(([a, b]) => [h("dt", {}, a), h("dd", {}, b)])), notasB(s.notas), h("h4", {}, "Niveles aprobados"), h("div", { c: "chips medallas" }, Object.entries(S.niveles).map(([k, n]) => h("span", { c: s.niveles[k].ok ? "ok" : "", title: `${n.nombre}: se aprueba con ${num(n.pasa)}` }, h("i", {}, n.icono), n.nombre, s.niveles[k].ok ? ` ×${s.niveles[k].ok}` : ""))),
         s.viejas ? h("p", {}, `${s.viejas === 1 ? "Una actuación es" : s.viejas + " actuaciones son"} de antes del puntaje nuevo: cuentan como cantadas, pero no como récord.`) : null] : h("p", {}, `Todavía no hay datos. ${p.name} tiene que cantar una canción hasta el final.`)),
-      vozPanel(s.voz, p), s.n ? h("div", { c: "panel ancho" }, h("h3", {}, "Canción por canción"), h("div", { c: "temas" }, [...s.canciones].sort((a, b) => b.best - a.best).map(filaTema))) : null));
+      vozPanel(s.voz, p), p.examen ? h("div", { c: "panel" }, h("h3", {}, "🩺 Examen de voz"), ...boletin(p.examen)) : null, s.n ? h("div", { c: "panel ancho" }, h("h3", {}, "Canción por canción"), h("div", { c: "temas" }, [...s.canciones].sort((a, b) => b.best - a.best).map(filaTema))) : null));
   if (perfiles.foco) { perfiles.foco = false; const x = $("#pnom"); x && x.focus() }
 }
 /* pone a cantar un perfil en un micrófono; si estaba en el otro, se cambian */
@@ -215,16 +216,18 @@ function welcome() {
 
 /* ---------- cantar ---------- */
 const mute = () => $$("#res audio").forEach(a => a.pause());   // corta la grabación que se esté escuchando
-function start(v) { if ($("#cal")) $("#cal").remove(); mute(); SND.parar(); if (!$("#chat").hidden) chat(false); callar(); cur = v; song = null; last = v; $("#res").hidden = true; $("#prep").hidden = false; $("#prep img").src = v.thumb || ""; $("#prep h2").textContent = v.song || v.title; $("#prep p").textContent = v.artist || v.channel || ""; $("#prep ul").replaceChildren(); const V = $("#vid"); V.pause(); V.removeAttribute("src"); V.load(); V.className = ""; $("#bg").style.backgroundImage = v.thumb ? `url("${encodeURI(v.thumb)}")` : ""; send({ c: "start", id: v.id, chart: v.chart && typeof v.chart === "string" ? v.chart : null, artist: v.chart && typeof v.chart === "string" ? v.artist : null, title: v.chart && typeof v.chart === "string" ? v.song : null }) }
+function start(v) { AF.corre++; INS.calla(); clearInterval(AF.metro); AF.metro = 0; if ($("#cal")) $("#cal").remove(); mute(); SND.parar(); if (!$("#chat").hidden) chat(false); callar(); cur = v; song = null; last = v; $("#res").hidden = true; $("#prep").hidden = false; $("#prep img").src = v.thumb || ""; $("#prep h2").textContent = v.song || v.title; $("#prep p").textContent = v.artist || v.channel || ""; $("#prep ul").replaceChildren(); const V = $("#vid"); V.pause(); V.removeAttribute("src"); V.load(); V.className = ""; $("#bg").style.backgroundImage = v.thumb ? `url("${encodeURI(v.thumb)}")` : ""; send({ c: "start", id: v.id, chart: v.chart && typeof v.chart === "string" ? v.chart : null, artist: v.chart && typeof v.chart === "string" ? v.artist : null, title: v.chart && typeof v.chart === "string" ? v.song : null }) }
 $("#prepX").onclick = () => { $("#prep").hidden = true; send({ c: "cancel" }); cur = null; if (view === "sing") quit() };
 const shade = () => $("#shade").style.opacity = S.dim;
 function loadVideo(u) { const v = $("#vid"); if (v.dataset.u === u && v.src) return; v.dataset.u = u; v.src = u; v.oncanplay = () => { v.oncanplay = null; v.className = "on"; syncV(true) } }
-function begin() { $("#prep").hidden = true; view = "sing"; vista("v-sing"); $("#pause").hidden = true; $("#mix").hidden = true; $("#tt b").textContent = `${song.title} · ${song.artist}`; $("#tt span").textContent = song.src; shade(); if (song.video) loadVideo(song.video); reset(); if (!song.lines.length) toast("No encontré letra sincronizada para este video. Probá con otra versión del tema.", 1); send({ c: "play" }); wake(); requestAnimationFrame(draw) }
-function quit() { mute(); SND.parar(); view = "home"; vista("v-home"); send({ c: "cancel" }); $("#vid").pause(); $("#res").hidden = true; song = cur = null; api("rank").catch(() => 0); home() }
+function begin() { $("#prep").hidden = true; view = "sing"; vista("v-sing"); HUEVO.empieza(song); $("#pause").hidden = true; $("#mix").hidden = true; $("#tt b").textContent = `${song.title} · ${song.artist}`; $("#tt span").textContent = song.src; shade(); if (song.video) loadVideo(song.video); reset(); if (!song.lines.length) toast("No encontré letra sincronizada para este video. Probá con otra versión del tema.", 1); arranca(); wake(); requestAnimationFrame(draw) }
+/* si la letra entra enseguida, primero hay cuenta regresiva y después suena la música */
+function arranca() { const l = song && song.lines[0]; previa = 0; if (l && l.s < 3.4) previa = performance.now() + (3.4 - l.s) * 1000; else send({ c: "play" }) }
+function quit() { previa = 0; mute(); SND.parar(); view = "home"; vista("v-home"); send({ c: "cancel" }); $("#vid").pause(); $("#res").hidden = true; song = cur = null; api("rank").catch(() => 0); home() }
 function tick(m) {
   const t = performance.now(), e = now(); on = m.on; P = Math.abs(m.p - e) > .08 || !m.on ? m.p : e + (m.p - e) * .08; PT = t; lv = m.lv; lat = m.lat;
-  llega(m); if (m.sc) score = m.sc;
-  if (view === "home") meters();
+  llega(m); HUEVO.verso(m); if (m.sc) score = m.sc;
+  if (view === "home") { meters(); afinar.oye && afinar.oye(m) }
 }
 function meters() {
   [0, 1].forEach(i => { const l = lv[i], w = l[0] > .001 ? clamp((20 * Math.log10(l[0]) + 60) / 60, 0, 1) * 100 : 0; for (const e of $$(`.mic[data-i="${i}"] .vu i,.vu[data-i="${i}"] i`)) { e.style.width = (S && S.mics[i].on ? w : 0) + "%"; e.className = l[0] > .97 ? "clip" : "" } const t = $(`.tuner[data-i="${i}"]`); if (t) { t.firstChild.textContent = l[2] ? nn(l[2]) : "–"; t.querySelector("i").style.left = 50 + (l[2] ? (l[2] - Math.round(l[2])) * 100 : 0) + "%" } });
@@ -234,8 +237,8 @@ setInterval(() => view === "sing" && syncV(), 250);
 
 /* controles */
 let it; const wake = () => { $("#sing").classList.remove("idle"); clearTimeout(it); it = setTimeout(() => $("#mix").hidden && $("#pause").hidden && $("#sing").classList.add("idle"), 2500) }; $("#sing").onmousemove = $("#sing").ontouchstart = wake;
-const pause = p => { send({ c: p ? "pause" : "play" }); $("#pause").hidden = !p; wake() };
-$("#pause").onclick = e => { const a = e.target.dataset.a; if (a === "play") pause(0); if (a === "restart") { reset(); (song.cuts || []).forEach(c => c[3] = 0); send({ c: "restart" }); $("#pause").hidden = true } if (a === "finish") { $("#pause").hidden = true; send({ c: "finish" }) } if (a === "quit") quit(); if (a === "chat") chat(true) };
+const pause = p => { if (p) { previa = 0; send({ c: "pause" }) } else if (song && P < .1) arranca(); else send({ c: "play" }); $("#pause").hidden = !p; wake() };
+$("#pause").onclick = e => { const a = e.target.dataset.a; if (a === "play") pause(0); if (a === "restart") { reset(); (song.cuts || []).forEach(c => c[3] = 0); P = 0; on = false; send({ c: "restart", quieto: true }); arranca(); $("#pause").hidden = true } if (a === "finish") { $("#pause").hidden = true; send({ c: "finish" }) } if (a === "quit") quit(); if (a === "chat") chat(true) };
 $("#bBack").onclick = () => pause(1); $("#bMix").onclick = () => { $("#mix").hidden = !$("#mix").hidden; mix() }; const full = () => window.pywebview ? pywebview.api.full() : document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); $("#bFull").onclick = full;
 const seek = t => { trace = [[], []]; send({ c: "seek", t }) }; $("#bar").onclick = e => seek(e.clientX / innerWidth * song.dur);
 let mt; const nudge = d => { song.ms += d; toast(`Letra y notas ${song.ms > 0 ? "+" : ""}${song.ms} ms`); clearTimeout(mt); mt = setTimeout(() => send({ c: "ms", ms: song.ms }), 250); const o = $("#msv"); if (o) o.textContent = song.ms + " ms" };

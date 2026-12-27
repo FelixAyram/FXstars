@@ -1,7 +1,7 @@
 @echo off
 setlocal
 chcp 65001 >nul
-title Karaoke Fstars
+title Canto de Hadas
 cd /d "%~dp0"
 if not exist "karaoke.py" goto zip
 set "PY=.venv\Scripts\python.exe"
@@ -20,7 +20,7 @@ goto fin
 
 :instalar
 echo.
-echo   KARAOKE FSTARS - primera vez
+echo   CANTO DE HADAS - primera vez
 echo   Se descarga lo necesario dentro de esta carpeta (unos 300 MB).
 echo   Tarda unos minutos. Las proximas veces abre directo.
 echo.

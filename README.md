@@ -1,6 +1,8 @@
 <p align="center"><img src="web/icono.png" width="128" alt=""></p>
 
-# Karaoke Fstars
+# Canto de Hadas
+
+(antes, Karaoke Fstars)
 
 Karaoke para Windows y Android con cualquier canción de YouTube: letra sincronizada, video de fondo y puntaje según tu afinación. En la PC, con dos micrófonos.
 
@@ -46,9 +48,9 @@ Un solo APK para todos los celulares y tablets con Android 7 o más nuevo. Abril
 3. Escribí un tema y hacé clic, o elegí uno de **Carpetas**. En unos segundos suena con la letra.
 4. ¿Son varios? Con **Turnos** se pasan un solo micrófono y la letra se reparte. En la PC también pueden usar dos micrófonos; un celular con WO Mic sirve.
 
-En el pentagrama, cada figura es una sílaba con el nombre de su nota: **verde** si llegaste, **naranja** si estuviste cerca, **rojo** si quedaste lejos. Las doradas valen doble y las rayadas son notas de las que la app no está segura: casi no cuentan.
+Cada verso se queda quieto en pantalla: arriba los rectángulos con las notas y, justo debajo de cada uno, la parte de la letra que le toca. Abajo se lee el verso que sigue. El gusanito es tu voz: sube y baja con vos, en **verde** si llegaste, **naranja** si estuviste cerca y **rojo** si quedaste lejos. Los rectángulos dorados valen doble; los rayados son notas de las que la app no está segura y casi no cuentan. Si la letra arranca enseguida, hay cuenta regresiva.
 
-¿Dudas? **Miqui**, el micrófono de la esquina, responde sobre la app, tus puntajes y tu voz, y cambia ajustes si se lo pedís.
+¿Dudas? **Melisa**, el hada de la esquina, responde sobre la app, tus puntajes y tu voz, y cambia ajustes si se lo pedís.
 
 Mientras cantás: `Esc` pausa, `S` salta la parte sin letra, `C` controles, `F` pantalla completa.
 
@@ -59,6 +61,7 @@ Mientras cantás: `Esc` pausa, `S` salta la parte sin letra, `C` controles, `F` 
 - **Micrófono**: anti-eco para usar parlantes, reducción de ruido, ecualizador, compresor, autotune, reverb y más.
 - **Puntaje** por cercanía a cada nota, con cinco niveles, perfiles con estadísticas por canción, ranking y grabación de tu actuación.
 - **Análisis de tu voz:** tipo aproximado, notas donde mejor afinás, consejos y temas que te quedan cómodos.
+- **Afinar:** afinador de voz, seis instrumentos, 156 acordes para escuchar y cantar, examen nota por nota y un juego de oído.
 - **Carpetas** por género y ocasión, tus propias carpetas, duetos y ejercicios para calentar la voz.
 - **Títulos desordenados:** reconoce artista y tema con el catálogo de Deezer, así encuentra la letra aunque el video esté mal nombrado.
 - **Saltos** de las partes sin letra, y de avisos con los datos de SponsorBlock. El puntaje aparece apenas termina la letra.
