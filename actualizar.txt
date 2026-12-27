@@ -1,0 +1,13 @@
+antes ('2026-12-27 12:25:57', 'nadie')
+abierta en 0 s
+actualización bajada en 6 s
+9223
+aviso: Antes de cantar
+respuesta de Android en 4 s
+primera vez: confirmando
+actualizada con el botón en 0 s
+ahora ('2026-12-27 12:26:19', 'io.github.felixayram.karaoke')
+abierta en 1 s
+actualización bajada en 1 s
+espera a que toquen el botón
+ACTUALIZACION: TODO BIEN
