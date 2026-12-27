@@ -4,11 +4,11 @@ import numpy as np
 
 from . import MOVIL
 
-from .dsp import DEC, FS, NYIN, yin
+from .dsp import B, DEC, DEFAULTS, FS, NYIN, VoiceState, yin
 
 NW = 2048
 FR = np.fft.rfftfreq(NW, 1 / FS)
-T_RUIDO, T_PITIDOS, T_VOZ = 2.5, 5.6, 9.0
+T_RUIDO, T_PITIDOS, T_CANTO, T_VOZ = 2.5, 5.6, 7.0, 9.0
 BANDAS = [(100, 300), (300, 1000), (1000, 3000), (3000, 6000), (6000, 10000), (10000, 16000)]
 # balance típico de una voz cantada bien captada, en dB contra la banda 300-1000 Hz
 IDEAL = np.array([-3.0, 0.0, -8.0, -17.0, -23.0, -33.0])
@@ -16,6 +16,73 @@ IDEAL = np.array([-3.0, 0.0, -8.0, -17.0, -23.0, -33.0])
 
 def db(p):
     return 10 * np.log10(np.maximum(p, 1e-14))
+
+
+def trozo(m):
+    """Unos segundos cantados de una canción que ya está en la PC, al volumen de siempre."""
+    x = np.memmap(m["f"], np.float32, "r").reshape(-1, 2)
+    n, a = int(FS * T_CANTO), int(m["t"] * FS)
+    y = np.array(x[a:a + n], np.float64).mean(1) * m["vol"]
+    y = np.pad(y, (0, n - len(y)))
+    t = np.arange(n) / FS
+    return y * np.clip(np.minimum(t, (n - 1) / FS - t) / .05, 0, 1)
+
+
+def senal(full, muestra=None):
+    """Lo que suena en la prueba: (señal, dónde está cada pitido, el pitido, segundos de canción)."""
+    n = int(.06 * FS)
+    t = np.arange(n) / FS
+    ch = np.sin(2 * np.pi * (700 * t + (5000 - 700) / (2 * .06) * t * t)) * np.hanning(n) * .35
+    t0, tc = (T_RUIDO if full else 0.0), (T_CANTO if full and muestra else 0.0)
+    sig = np.zeros(int(FS * (t0 + T_PITIDOS + tc + (T_VOZ if full else 0))))
+    at = [int(FS * (t0 + .3 + .95 * k)) for k in range(5)]
+    for a in at:
+        sig[a:a + n] += ch
+    if tc:
+        a = int(FS * (T_RUIDO + T_PITIDOS))
+        sig[a:a + int(FS * tc)] = trozo(muestra)
+    return sig, at, ch, tc
+
+
+def fuga(x, sig, lag, p):
+    """¿El cantante del parlante pasa por tu voz? Repite la grabación por la misma cadena del juego.
+    Devuelve (% del tiempo que engaña, margen contra el eco con el que deja de engañar)."""
+    v = VoiceState()
+    v.set({**DEFAULTS, **p, "aec": 1, "agc": 0, "monitor": 0})
+    k = int(max(0, lag - 700))
+    ref = np.concatenate([np.zeros(k), sig])[:len(x)]
+    d = []
+    for vuelta in (0, 1):                                  # la primera es para que el anti-eco aprenda el cuarto
+        for i in range(0, len(x) - B, B):
+            r = ref[i:i + B]
+            if v.run(x[i:i + B].copy(), np.stack([r, r])) and vuelta:
+                d.append((v.st[1], 10 * np.log10(v.st[19] + 1e-12), v.st[4], v.st[5]))
+    d = np.array(d)
+    suena = (d[:, 0] > p["gate_db"]) & (d[:, 2] > 0) & (d[:, 3] > .35)
+    f = lambda m: float((suena & (d[:, 0] > d[:, 1] + m)).mean() * 100)
+    for m in (-9., -7., -5., -3., -1., 0.):
+        if f(m) < 2:
+            break
+    return f(m), m
+
+
+def sellar(r, x, sig):
+    """Sube el anti-eco lo justo para que el parlante no puntúe, y avisa si no alcanza."""
+    med, p = r["med"], r["p"]
+    if med["lag"] is None or not r["ok"]:
+        return r
+    mejor = None
+    for s in [p["aec_supp"]] + [s for s in (.55, .7, .85, .95) if s > p["aec_supp"]]:
+        f, m = fuga(x, sig, med["lag"], {**p, "aec_supp": s})
+        if mejor is None or (f >= 2, m) < (mejor[0] >= 2, mejor[1]):
+            mejor = f, m, s
+        if f < 2 and m <= -9:
+            break
+    f, m, p["aec_supp"] = mejor
+    med["fuga"], med["margen"] = round(f, 1), m
+    r["avisos"].insert(0, "Todavía se cuela la voz del cantante por los parlantes: bajá un poco el volumen, alejá el micrófono del parlante o usá auriculares, y repetí la prueba."
+                       if f >= 2 else "Hice sonar tu última canción sin que cantes y no la confundí con tu voz.")
+    return r
 
 
 def pasa_altos(x, fc=70.0):

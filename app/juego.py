@@ -20,6 +20,8 @@ class Player:
         self.i, self.mic, self.pid = i, i if mic is None else mic, pid
         who = i + 1 if who is None else who
         self.a, self.b, self.need, self.pasa = LEVELS.get(level, LEVELS["normal"])
+        if auto:                                            # notas medidas del audio: un poco menos exactas que una partitura
+            self.b *= 1.2
         self.lines = [l for l in lines if l["who"] in (0, who)]
         self.notes = []
         for li, l in enumerate(self.lines):
@@ -117,6 +119,10 @@ class Player:
             v = 1.0 if active else 0.0
         elif sung:
             err, show = self._error(midi, n[2], dt)
+            if abs(err) > self.a and self.k and t - n[0] < .1 and ns[self.k - 1][2] is not None and n[0] - ns[self.k - 1][1] < .08:
+                e2 = (midi - ns[self.k - 1][2] + 6) % 12 - 6            # todavía viene de la nota anterior
+                if abs(e2) < abs(err):
+                    err, show = e2, n[2] + e2
             v = max(0.0, min(1.0, (self.b - abs(err)) / (self.b - self.a)))
             if n[6]:                                        # la app no está segura de esta nota: no castiga
                 v = max(v, .5 if abs(err) < 2.5 else .25)

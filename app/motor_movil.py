@@ -56,14 +56,7 @@ class Motor(Engine):
                   used=["Micrófono del celular" if r & 1 else None, None], suena=NOMBRE.get(self.ruta), msgs=av)
 
     def start_cal(self, m, full=False):
-        n = int(.06 * FS)
-        t = np.arange(n) / FS
-        ch = np.sin(2 * np.pi * (700 * t + (5000 - 700) / (2 * .06) * t * t)) * np.hanning(n) * .35
-        t0 = calibrar.T_RUIDO if full else 0.
-        sig = np.zeros(int(FS * (t0 + calibrar.T_PITIDOS + (calibrar.T_VOZ if full else 0))))
-        at = [int(FS * (t0 + .3 + .95 * k)) for k in range(5)]
-        for a in at:
-            sig[a:a + n] += ch
+        sig, at, ch, _ = calibrar.senal(full)
         rec = np.zeros(len(sig), np.float32)
         movil.foco(True)
         self.cal = dict(m=0, sig=sig, at=at, ch=ch, x=rec, full=full)

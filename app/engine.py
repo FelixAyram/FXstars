@@ -432,21 +432,13 @@ class Engine:
         self.inputs = {}
 
     # ---- calibración ----------------------------------------------------
-    def start_cal(self, m, full=False):
+    def start_cal(self, m, full=False, muestra=None):
         """full: silencio + pitidos + voz (prueba completa). Si no, solo el retardo."""
         if self.readers[m] is None or self.out is None:
             return self.tell(ev="cal", ok=False, m=m, full=full, msg="Primero elegí un micrófono y una salida.")
-        n = int(0.06 * FS)
-        t = np.arange(n) / FS
-        ch = np.sin(2 * np.pi * (700 * t + (5000 - 700) / (2 * 0.06) * t * t)) * np.hanning(n) * 0.35
-        t0 = calibrar.T_RUIDO if full else 0.0
-        total = t0 + calibrar.T_PITIDOS + (calibrar.T_VOZ if full else 0)
-        sig = np.zeros(int(FS * total))
-        at = [int(FS * (t0 + 0.3 + 0.95 * k)) for k in range(5)]
-        for a in at:
-            sig[a:a + n] += ch
+        sig, at, ch, tc = calibrar.senal(full, muestra)
         self.playing = False
-        self.cal = {"m": m, "sig": sig, "at": at, "ch": ch, "pos": 0, "rec": [], "full": full}
+        self.cal = {"m": m, "sig": sig, "at": at, "ch": ch, "pos": 0, "rec": [], "full": full, "tc": tc}
 
     def finish_cal(self, c):
         try:
@@ -460,7 +452,10 @@ class Engine:
                     return self.tell(ev="cal", ok=False, m=i, msg="No escuché los pitidos. Subí el volumen o acercá el micrófono al auricular/parlante y probá otra vez.")
                 r = dict(ok=True)
             else:
-                r = calibrar.ajustar(calibrar.analizar(x[FS // 2:a], x[a:b], x[b + FS // 5:], c["ch"], at))
+                v = b + int(FS * c.get("tc", 0))
+                r = calibrar.ajustar(calibrar.analizar(x[FS // 2:a], x[a:b], x[v + FS // 5:], c["ch"], at))
+                if v > b:
+                    r = calibrar.sellar(r, x[b:v], c["sig"][b:v])
                 lag = r["med"]["lag"]
             if lag is not None:
                 fill = getattr(self.readers[i], "fill", B)
@@ -536,7 +531,7 @@ class Engine:
         elif c == "calx":
             self.cal = None
         elif c == "cal":
-            self.start_cal(m["m"], bool(m.get("full")))
+            self.start_cal(m["m"], bool(m.get("full")), m.get("muestra"))
         elif c == "quit":
             self.stop_streams()
             sys.exit(0)
