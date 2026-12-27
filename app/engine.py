@@ -15,7 +15,7 @@ import wave
 import numpy as np
 
 from . import calibrar
-from .dsp import (B, DEC, DEFAULTS, FS, NYIN, PART, Reverb, VoiceState, delay_block, limiter, mix_guia, mix_song, empalme, SALTO, resample_read)
+from .dsp import (B, DEC, DEFAULTS, FS, NYIN, PART, Reverb, VoiceState, delay_block, empalmar, limitar, limiter, mix_guia, mix_song, empalme, SALTO, resample_read)
 from .huella import Armonicos, timbre
 
 RSZ = 1 << 16
@@ -51,15 +51,14 @@ def mix_rec(r, g):
         send += V[:, 1] * rev
         dels += V[:, 1] * dly
     L, R = M[:, 0].copy(), M[:, 1].copy()
-    rv, lim, eco = Reverb(), np.ones(1), bool(dels.any())
+    rv, eco = Reverb(), bool(dels.any())
     dl, dls = np.zeros((2, FS * 2)), np.array([float(FS * 2)])
     for j in range(0, n * B, B):
         q = slice(j, j + B)
         rv.run(send[q], g["rev_size"], g["rev_damp"], L[q], R[q])
         if eco:
             delay_block(dels[q], dl, dls, g["del_time"], g["del_fb"], L[q], R[q])
-        limiter(L[q], R[q], lim)
-    return np.stack([L, R], 1)
+    return limitar(np.stack([L, R], 1))
 
 
 HAN = np.hanning(1 << 17)
@@ -67,6 +66,9 @@ HAN = np.hanning(1 << 17)
 
 PRUEBA = np.concatenate([np.sin(2 * np.pi * f * np.arange(9600) / FS) * np.exp(-np.arange(9600) / 2600) * np.minimum(1, np.arange(9600) / 200) * .22
                          for f in (523.25, 659.26, 783.99)])
+
+
+CELULAR = ("wo mic", "droidcam", "iriun", "ivcam", "audiorelay")      # el celular como micrófono: manda por wifi y pierde pedacitos
 
 
 class Input:
@@ -77,6 +79,9 @@ class Input:
         self.ch = max(1, min(2, info["max_input_channels"]))
         self.ring = np.zeros((3, RSZ))         # 0 mezcla, 1 izq, 2 der
         self.w = 0
+        self.emp = np.zeros((2, 5))            # empalme de los saltos, por canal
+        self.celu = any(x in info["name"].lower() for x in CELULAR)
+        self.techo = 0                         # bloques que llegaron ya recortados
         self.sd, self.dev, self.ex = sd, dev, exclusive
         self.abrir()
 
@@ -88,8 +93,17 @@ class Input:
 
     def cb(self, data, n, t, status):
         i = self.w & (RSZ - 1)
-        a = data[:, 0]
-        b = data[:, -1]
+        a, b = data[:, 0], data[:, -1]
+        if np.count_nonzero(np.abs(a) > .985) > 2:
+            self.techo += 1
+        if self.celu:
+            x, a = a.astype(np.float64), np.empty(n)
+            empalmar(x, self.emp[0], a)
+            if self.ch > 1:
+                x, b = b.astype(np.float64), np.empty(n)
+                empalmar(x, self.emp[1], b)
+            else:
+                b = a
         k = min(n, RSZ - i)
         for row, v in ((0, (a + b) * 0.5), (1, a), (2, b)):
             self.ring[row, i:i + k] = v[:k]
@@ -971,7 +985,8 @@ class Engine:
                      pk=float(self.pk), xr=self.xr, load=self.load,
                      lat=[round(self.lat(i) / FS * 1000, 1) if self.readers[i] else None for i in range(2)],
                      fu=[round(x, 2) for x in self.fuga],
-                     un=[r.under if r else 0 for r in self.readers])
+                     un=[r.under if r else 0 for r in self.readers],
+                     tp=[getattr(r.i, "techo", 0) if r else 0 for r in self.readers])
             if self.oye:
                 self.nc += 1
                 if self.nc % 5 == 0:

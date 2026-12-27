@@ -38,6 +38,7 @@
 - Botón para escuchar tu micrófono, y aviso si quedó casi apagado.
 - **Auriculares, Parlantes o Los dos** se cambian desde la app. Con «Los dos», la música sale por el parlante y la voz guía del cantante solo por tu auricular, como en un recital.
 - **Micrófono más limpio al cantar con parlantes**: se fue la interferencia que hacía el cancelador de eco y queda mucho menos eco de fondo.
+- **Celular como micrófono (WO Mic)**: los pedacitos que se pierden ya no hacen clic, y te avisa si la voz llega saturada. Cantar de a dos tampoco raspa en la grabación.
 - "¿Quién sos?" al abrir, sugerencias al buscar, compás visual y otras versiones de cada tema.
 
 Si ya tenías la app, instalá esta encima: tus perfiles, puntajes y grabaciones se conservan.

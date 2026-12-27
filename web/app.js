@@ -140,9 +140,9 @@ function calib(i) {
   function run() {
     CAL = CALT(MOV ? 0 : 7); calib.largo = tc => { espera = false; t0 = performance.now(); const d = $("#cal .dorm"); if (d) d.textContent = ""; if (!tc !== (CAL.length < 4)) { CAL = CALT(tc); li.splice(0, 9, ...CAL.map(x => h("li", {}, h("b", {}, x[2]), h("span", {}, x[3]), h("div", {}, h("i"))))); $("#cal ol").replaceChildren(...li) } };
     send({ c: "cal", m: i, full: true }); let t0 = performance.now(), espera = true; const li = CAL.map(x => h("li", {}, h("b", {}, x[2]), h("span", {}, x[3]), h("div", {}, h("i")))), vu = h("div", { c: "vu", "data-i": i }, h("i"));
-    const vs = CALC[calib.can || 0][1], tl = vs.reduce((a, x) => a + x.length, 0), let_ = h("div", { c: "calet", hidden: true }, vs.map(x => h("p", {}, h("span", {}, x), h("b", { "aria-hidden": "true" }, x))));
+    const vs = CALC[calib.can || 0][1], tl = vs.reduce((a, x) => a + x.length, 0), let_ = h("div", { c: "calet", hidden: true }, vs.map(x => h("p", {}, x)));
     box(h("h2", {}, MOV ? "Calibrando" : `Calibrando micrófono ${i + 1}`), h("ol", {}, li), let_, h("p", { c: "dorm", role: "status" }), vu, h("button", { onclick: close }, "Cancelar"));
-    calib.t = setInterval(() => { const seg = (performance.now() - t0) / 1000, t = espera ? 0 : seg; CAL.forEach((x, k) => { li[k].className = t > x[1] ? "ok" : t > x[0] ? "on" : ""; li[k].querySelector("i").style.width = clamp((t - x[0]) / (x[1] - x[0]), 0, 1) * 100 + "%" }); const u = CAL[CAL.length - 1], q = clamp((t - u[0] - .6) / (u[1] - u[0] - 1.4), 0, 1) * tl; let_.hidden = t < u[0] - 2.5; let ac = 0; vs.forEach((x, k) => { let_.children[k].lastChild.style.width = clamp((q - ac) / x.length, 0, 1) * 100 + "%"; ac += x.length }); if (t > 42 || seg > 60) { clearInterval(calib.t); show({ ok: false, m: i, msg: "El micrófono dejó de responder. Revisá que siga conectado." }) } }, 60);
+    calib.t = setInterval(() => { const seg = (performance.now() - t0) / 1000, t = espera ? 0 : seg; CAL.forEach((x, k) => { li[k].className = t > x[1] ? "ok" : t > x[0] ? "on" : ""; li[k].querySelector("i").style.width = clamp((t - x[0]) / (x[1] - x[0]), 0, 1) * 100 + "%" }); const u = CAL[CAL.length - 1], q = clamp((t - u[0] - .6) / (u[1] - u[0] - 1.4), 0, 1) * tl; let_.hidden = t < u[0] - 2.5; let ac = 0; vs.forEach((x, k) => { let_.children[k].style.setProperty("--va", clamp((q - ac) / x.length, 0, 1) * 100 + "%"); ac += x.length }); if (t > 42 || seg > 60) { clearInterval(calib.t); show({ ok: false, m: i, msg: "El micrófono dejó de responder. Revisá que siga conectado." }) } }, 60);
   }
   const show = calib.show = m => {
     clearInterval(calib.t); const r = m.med, again = h("button", { onclick: run }, "Repetir"), other = S.mics[1 - i].on && !(S.calib || [])[1 - i];
@@ -242,6 +242,7 @@ function begin() { REP.arma(); flojo(); tomaIns(); $("#quien") && $("#quien").re
 function arranca() { if (S.modo && S.modo !== "cantar" && !String(song.id).startsWith("ej_")) return GUIA.arranca(); const l = song && song.lines[0]; previa = 0; if (l && l.s < 3.4) previa = performance.now() + (3.4 - l.s) * 1000; else send({ c: "play" }) }
 let quit = () => { previa = 0; mute(); SND.parar(); view = "home"; vista("v-home"); send({ c: "cancel" }); $("#vid").pause(); $("#res").hidden = true; song = cur = null; api("rank").catch(() => 0); home() };
 function tick(m) {
+  TECHO.mira(m.tp);
   const t = performance.now(); if (seek.t && t - seek.t < 700 && Math.abs(m.p - seek.a) > 1.2) return; const e = now(); on = m.on;      // lo que venía de antes del salto no cuenta
   P = Math.abs(m.p - e) > .08 || !m.on ? m.p : e + (m.p - e) * .08; PT = t; lv = m.lv; lat = m.lat; sueno(t);
   llega(m); HUEVO.verso(m); if (m.sc) score = m.sc;

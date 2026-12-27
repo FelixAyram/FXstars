@@ -189,7 +189,7 @@ class App:
                 self.aprende_voz(m["fr"])
             m["fr"] = [f for f in m["fr"] if abs(f[1] - m["pos"]) < 1.5]      # lo que quedó en el camino de antes de saltar no cuenta
             out = dict(ev="t", p=round(m["pos"], 3), on=m["play"], lv=[[round(x, 3) for x in l] for l in m["lv"]],
-                       pk=round(m["pk"], 3), lat=m["lat"], xr=m["xr"], load=round(m["load"], 2))
+                       pk=round(m["pk"], 3), lat=m["lat"], xr=m["xr"], load=round(m["load"], 2), tp=m.get("tp"))
             for k in ("cr", "at"):
                 if k in m:
                     out[k] = m[k]

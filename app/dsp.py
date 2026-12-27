@@ -799,6 +799,55 @@ def resample_read(ring, w, r, rate, out):
     return r
 
 
+@njit(cache=True, nogil=True, fastmath=True)
+def empalmar(x, st, out):
+    """Los micrófonos por wifi pierden pedacitos: la onda salta de golpe y se oye un clic. Acá sigue desde donde venía y se
+    acomoda a la nueva en unos ms, sin agregar retardo. st: dos muestras previas, nivel del cambio, corrección, cuántos hubo"""
+    a, b, lo, off = st[0], st[1], st[2], st[3]
+    for i in range(x.shape[0]):
+        v = x[i]
+        ae = abs(v - 2 * b + a)
+        if ae > 12 * lo + 0.002:
+            m = 0.5 * (b - a)                      # la pendiente que traía
+            off += b - v + m                       # lo que falta para llegar a donde iba la onda
+            st[4] += 1
+            ae = min(ae, 3 * lo + 0.0004)
+            a, b = v - m, v
+        else:
+            a, b = b, v
+        lo += 0.004 * (ae - lo)
+        out[i] = v + off
+        off *= 0.991                               # unos 2 ms
+    st[0], st[1], st[2], st[3] = a, b, lo, off
+
+
+def limitar(M, techo=0.94, w=240):
+    """Limitador para la grabación ya terminada: ve venir el pico 5 ms antes y baja suave, así dos voces juntas no raspan."""
+    g = np.minimum(1.0, techo / np.maximum(np.abs(M).max(1), 1e-9))
+    if g.min() >= 1:
+        return M
+    n = len(g)
+    p = np.concatenate([np.ones(w), g, np.ones(w)])
+    k = 2 * w + 1                                  # mínimo móvil por bloques (van Herk)
+    m = -(-len(p) // k) * k
+    p = np.concatenate([p, np.ones(m - len(p))]).reshape(-1, k)
+    a = np.minimum.accumulate(p, 1).ravel()
+    b = np.minimum.accumulate(p[:, ::-1], 1)[:, ::-1].ravel()
+    mn = np.minimum(b[:n], a[2 * w:2 * w + n])
+    h = np.hanning(k + 2)[1:-1]
+    N = 1 << 16
+    H = np.fft.rfft(h / h.sum(), N)                # suavizado por tramos: la canción entera no entra en una FFT cómoda
+    e = np.concatenate([np.full(w, mn[0]), mn, np.full(w, mn[-1])])
+    s = np.empty(n)
+    paso = N - k
+    for i in range(0, n, paso):
+        q = e[i:i + N]
+        y = np.fft.irfft(np.fft.rfft(q, N) * H, N)[2 * w:2 * w + paso]
+        t = min(paso, n - i)
+        s[i:i + t] = y[:t]
+    return M * np.minimum(s, 1.0)[:, None]
+
+
 def _shelf(f, db, high):
     if abs(db) < 0.05:
         return [1, 0, 0, 0, 0]
