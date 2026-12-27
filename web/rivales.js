@@ -1,7 +1,7 @@
 "use strict";
 /* Torneo: rivales inventados (nombres en chiste, puntajes calculados por la app), perfiles de la compu y puntajes reales del mundo. */
 const RIV = { v: null, ult: 0 };
-const rivCara = (x, g = "normal", an = "respira", tam = 70) => x.t === "p" ? CHIBI.el(CHIBI.de(S.profiles.find(p => p.id === x.id)), g, an, tam) : x.t === "m" ? KW("castillo") : CHIBI.el(CHIBI.hay(x.id) ? x.id : "gorra", g, an, tam);
+const rivCara = (x, g = "normal", an = "respira", tam = 70) => x.t === "p" ? AVA.el(S.profiles.find(p => p.id === x.id), g, an, tam) : x.t === "m" ? KW("castillo") : CHIBI.el(CHIBI.hay(x.id) ? x.id : "gorra", g, an, tam);
 /* a quién desafiar: fila corta en la portada de canciones */
 const elegirRival = () => {
   const el = h("div", { c: "desafio" }), dib = async () => {
@@ -46,6 +46,6 @@ RIV.tick = m => {
 const dueloRes = r => {
   const d = r.duelo; if (!d) return null; const x = d.rival, fila = (y, c) => h("div", { c: "frow " + c }, rivCara(y, c === "yo" ? "feliz" : c === "me" ? "llora" : "lentes", "", 44), h("span", {}, y.n, y.t === "p" ? h("small", {}, " récord de esta compu") : y.t === "m" ? h("small", {}, " puntaje real del mundo") : null), h("b", {}, num(y.s)));
   return h("div", { c: "duelo" }, x ? h("div", { c: "versus " + (d.gano ? "gano" : "pierdo") }, rivCara(x, d.gano ? "llora" : "lentes", d.gano ? "tiembla" : "baila", 96), h("div", {}, h("b", {}, d.gano ? `¡Le ganaste a ${x.n}!` : `${x.n} te ganó por ${num(x.s - r.score)}`), x.gana ? h("p", {}, `«${d.gano ? x.pierde : x.gana}»`) : null, d.nuevo ? h("small", {}, "Rival vencido" + (d.abre ? ` · se abrió «${d.abre}»` : "")) : null)) : null,
-    h("h4", {}, d.n ? `Superaste a ${d.n} de ${d.de} en este tema` : "Todavía no superaste a nadie en este tema"), h("div", { c: "escalera" }, d.mas.slice(0, 2).reverse().map(y => fila(y, "ma")), h("div", { c: "frow yo" }, CHIBI.el(CHIBI.de(S.profiles.find(p => p.id === r.pid)), "feliz", "", 44), h("span", {}, "Vos"), h("b", {}, num(r.score))), [...d.menos].reverse().slice(0, 3).map(y => fila(y, "me"))),
+    h("h4", {}, d.n ? `Superaste a ${d.n} de ${d.de} en este tema` : "Todavía no superaste a nadie en este tema"), h("div", { c: "escalera" }, d.mas.slice(0, 2).reverse().map(y => fila(y, "ma")), h("div", { c: "frow yo" }, AVA.el(S.profiles.find(p => p.id === r.pid), "feliz", "", 44), h("span", {}, "Vos"), h("b", {}, num(r.score))), [...d.menos].reverse().slice(0, 3).map(y => fila(y, "me"))),
     d.mas[0] ? h("p", { c: "min" }, `Te faltan ${num(d.mas[0].s - r.score + 1)} puntos para pasar a ${d.mas[0].n}.`) : h("p", { c: "min" }, "No queda nadie arriba. Esto ya es un problema para ellos."));
 };

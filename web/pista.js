@@ -1,6 +1,6 @@
 "use strict";
 /* Lo que se ve al cantar: pentagrama con las notas, tu voz, la letra fija y los carteles. */
-const VERDE = "#a5c996", NARANJA = "#efd09a", ROJO = "#dc9d94"; let TINTA = "#3a2413";
+const VERDE = "#8fcb74", NARANJA = "#f3be5c", ROJO = "#e58578"; let TINTA = "#3a2413";
 const ARIAL = (s, w = 700) => `${w} ${s}px Arial,"Helvetica Neue",Roboto,sans-serif`, POP = s => `700 ${s}px "Palatino Linotype","Book Antiqua",Palatino,"Noto Serif",serif`;
 const AL = [0, .5, 1, 1.5, 2, 3, 3.5, 4, 4.5, 5, 5.5, 6], paso = m => { const a = Math.floor(m), f = m - a, p = x => Math.floor(x / 12) * 7 + AL[((x % 12) + 12) % 12]; return p(a) * (1 - f) + p(a + 1) * f };   // altura en el pentagrama
 const pal = n => { const s = (n.x || "").replace(/~/g, "").trim(); return /[^\s!?¡¿.,;:…"'()\-–—]/.test(s) ? s : "" }, nota12 = m => NOTES[((Math.round(m) % 12) + 12) % 12];
@@ -74,6 +74,11 @@ function pantallas(L, x0, x1, alto, AT, gr) {
   const fin = (ns, i) => ns[i + 1] ? Math.max(ns[i].s + .02, Math.min(ns[i].e, ns[i + 1].s)) : ns[i].e;
   /* texto corrido y, para cada momento, hasta dónde va pintado */
   const linea = ns => { let s = ""; const p = []; ns.forEach((n, i) => { let x = (n.x || "").replace(/\s+/g, " "); const an = ns[i - 1], fi = /\s$/.test(x); if (n.ini && s) s = s.trimEnd() + "   "; if (S.silabas === false) x = x.replace(/~/g, ""); else if (x.includes("~")) { x = "~" + (fi ? " " : ""); if (fi && s && !/~~~$/.test(s)) x = "~ "; else if (/~~~$/.test(s)) x = fi ? " " : "" } else if (an && !n.ini && /[\p{L}~']$/u.test(s) && /^[\p{L}]/u.test(x)) s += "-"; if (!s) x = x.trimStart(); if (!x.trim()) { if (p.length) p[p.length - 1][0] = fin(ns, i); if (x && !/\s$/.test(s)) s += " "; return } const a = g.measureText(s).width / 100; s += x; p.push([n.s, a], [fin(ns, i), g.measureText(s.trimEnd()).width / 100]) }); s = s.trim(); return { s, p, an: g.measureText(s).width / 100 } };
+  const parrafo = fM => {   // la letra corrida: versos seguidos hasta llenar el renglón, siempre de a tres renglones
+    const re = [], mete = (l, ns) => { const q = linea(ns); if (q.an * fM > AT && ns.length > 1) { let k = 0; ns.forEach((n, i) => { if (i < ns.length - 1 && /\s$/.test(n.x || "") && linea(ns.slice(0, i + 1)).an * fM <= AT) k = i + 1 }); if (k) { mete(l, ns.slice(0, k)); return mete(l, ns.slice(k)) } } re.push({ l, ns, tx: q.s, p: q.p, an: q.an, s: ns[0].s, e: Math.max(...ns.map(n => n.e)) }) };
+    for (const l of L.lines) { if (!l.notes.length) continue; const u = re[re.length - 1]; if (u && (u.l.who || 0) === (l.who || 0) && l.notes[0].s - u.e < 7) { const ns = [...u.ns, ...l.notes], q = linea(ns); if (q.an * fM <= AT) { re[re.length - 1] = { l: u.l, ns, tx: q.s, p: q.p, an: q.an, s: u.s, e: Math.max(u.e, ...l.notes.map(n => n.e)) }; continue } } mete(l, l.notes) }
+    const b = []; for (let i = 0; i < re.length; i += 3) { const r = re.slice(i, i + 3); b.push({ r, s: r[0].s, e: Math.max(...r.map(x => x.e)) }) } return b;
+  };
   const arma = fM => {      // renglones que entran a este tamaño, y después pantallas
     const re = [], parte = (l, ns) => { const q = linea(ns); if (q.an * fM > AT && ns.length > 1) { let k = 0, mej = 1e9; ns.forEach((n, i) => { if (i === ns.length - 1 || !/\s$/.test(n.x || "")) return; const d = Math.abs(linea(ns.slice(0, i + 1)).an - q.an / 2); if (d < mej) { mej = d; k = i + 1 } }); if (k) { parte(l, ns.slice(0, k)); return parte(l, ns.slice(k)) } } re.push({ l, ns, tx: q.s, p: q.p, an: q.an, s: ns[0].s, e: Math.max(...ns.map(n => n.e)) }) };
     for (const l of L.lines) if (l.notes.length) parte(l, l.notes);
@@ -81,8 +86,10 @@ function pantallas(L, x0, x1, alto, AT, gr) {
     const gs = []; for (const r of re) { const u = gs[gs.length - 1], k = u && u.r.length, d = u ? r.s - u.s : 0; if (u && r.s - u.e < 4 && (d < DURA && k < 3 || k < 2 && r.e - u.s < 9 || k === 2 && r.e - u.s < 7)) { u.r.push(r); u.e = Math.max(u.e, r.e) } else gs.push({ s: r.s, e: r.e, r: [r] }) } return gs;
   };
   /* un solo tamaño de letra para toda la canción: siempre hay lugar para tres renglones por mitad */
-  const n = 3, fM = clamp(Math.min((alto - 30) / 2 / n * .74, 38) * gr, 13, 46), gs = arma(fM);
-  for (const p of gs) { p.v = A / Math.max(p.e - p.s, DURA * .8); p.xi = x0; p.c = p.r.flatMap(r => { r.f = Math.min(fM, AT / Math.max(r.an, .1)); return r.ns.map((m, i) => ({ n: m, r, x: x0 + (m.s - p.s) * p.v, w: (fin(r.ns, i) - m.s) * p.v, tx: pal(m) ? pal(m) + (r.ns[i + 1] && !r.ns[i + 1].ini && !/\s$/.test(m.x || "") && pal(r.ns[i + 1]) ? "-" : "") : /~/.test(m.x || "") ? "~" : "" })) }) }
+  const n = 3, fM = clamp(Math.min((alto - 26) / 2 / n * .76, 46) * gr, 13, 54), gs = arma(fM); L.bl = parrafo(fM); for (const b of L.bl) for (const r of b.r) r.f = Math.min(fM, AT / Math.max(r.an, .1));
+  for (const p of gs) { p.v = A / Math.max(p.e - p.s, DURA * .8); p.xi = x0; p.c = p.r.flatMap(r => { r.f = Math.min(fM, AT / Math.max(r.an, .1)); return r.ns.map((m, i) => ({ n: m, r, x: x0 + (m.s - p.s) * p.v, w: (fin(r.ns, i) - m.s) * p.v, tx: pal(m) ? pal(m) + (r.ns[i + 1] && !r.ns[i + 1].ini && !/\s$/.test(m.x || "") && pal(r.ns[i + 1]) ? "-" : "") : /~/.test(m.x || "") ? "~" : "" })) });
+    /* las barras finitas se pegan a la de al lado o toman un ancho que se pueda leer */
+    const c = p.c, mn = Math.min(16, p.v * .16); for (let i = 0; i < c.length; i++) { const k = c[i], a = c[i - 1], b = c[i + 1]; if (k.w >= mn) continue; const pa = a && a.r === k.r && k.x - a.x - a.w < 5 && k.n.p != null && a.n.p != null && Math.abs(a.n.p - k.n.p) <= 2 && !k.tx.replace("~", ""), pb = b && b.r === k.r && b.x - k.x - k.w < 5 && k.n.p != null && b.n.p != null && Math.abs(b.n.p - k.n.p) <= 2 && !k.tx.replace("~", ""); if (pa) { a.w = k.x + k.w - a.x; c.splice(i--, 1) } else if (pb) { b.w += b.x - k.x; b.x = k.x; c.splice(i--, 1) } else { const iz = a ? a.x + a.w + 1 : k.x - mn, de = b ? b.x - 1 : k.x + mn, m = k.x + k.w / 2; let x = Math.max(iz, Math.min(m - mn / 2, de - mn)); const e = Math.min(de, x + mn); if (e - x > k.w) { k.x = x; k.w = e - x } } } }
   L.nr = n; return L.pg = gs;
 }
 const cual = (pg, t) => { for (let i = 0; i < pg.length; i++) { const p = pg[i], q = pg[i + 1]; if (!q || t < Math.min(p.e + .5, Math.max(p.e, q.s - .9))) return i } return -1 };
@@ -107,7 +114,7 @@ function draw() {
   if (on && S.skip) for (const c of song.cuts || []) if (t > c[0] + .15 && t < c[1] - 1 && !c[3]) { c[3] = 1; if (!song.lines.some(l => l.s < c[1] && l.e > c[0])) { seek(c[1]); toast(c[2] === "music_offtopic" ? "Salteo una parte sin música" : "Salteo un aviso") } }
   /* si los dos cantan lo mismo, la letra va una sola vez, abajo de todo */
   if (TOC.on) { pintaToc(t, T); if (S.modo === "tocar") { barra(t, T); return } }
-  const amb = TOC.on, top = chica() ? 46 : 64, igual = lanes.length > 1 && lanes[0].lines.length === lanes[1].lines.length && lanes[0].lines.every((l, i) => l === lanes[1].lines[i]), nl = igual ? 1 : lanes.length, ley = amb ? 0 : clamp((HH - top - BAR.al) * (nl > 1 ? .26 : .42), chica() ? 120 : 170, 360), pen = ((HH - top - BAR.al) * (amb ? .42 : 1) - ley * nl) / lanes.length; let y = top; { const E = E0(); g.fillStyle = E.f0; g.fillRect(0, 0, W, top); }
+  const amb = TOC.on, top = chica() ? 46 : 64, igual = lanes.length > 1 && lanes[0].lines.length === lanes[1].lines.length && lanes[0].lines.every((l, i) => l === lanes[1].lines[i]), nl = igual ? 1 : lanes.length, ley = amb ? 0 : clamp((HH - top - BAR.al) * (nl > 1 ? .28 : .45), chica() ? 130 : 180, 430), pen = ((HH - top - BAR.al) * (amb ? .42 : 1) - ley * nl) / lanes.length; let y = top; { const E = E0(); g.fillStyle = E.f0; g.fillRect(0, 0, W, top); }
   lanes.forEach((L, k) => { const h = pen + (!igual || k === lanes.length - 1 ? ley : 0); lane(L, y, h, h > pen + 1 ? ley : 0, t, T, igual); y += h }); barra(t, T);
 }
 /* responde al apoyar, no al soltar, y no se puede tocar dos veces */
@@ -145,7 +152,7 @@ function gorro(q, R, c, T) {      // lo que lleva en la cabeza, a elección en e
   if (q === "orejas") for (const s of [-1, 1]) { ov(s * R * .48, -R * 1.25, R * .25, R * .58, s * .2, c); g.fillStyle = "#f7d3da"; g.beginPath(); g.ellipse(s * R * .48, -R * 1.2, R * .11, R * .36, s * .2, 0, 7); g.fill() }
 }
 /* tu voz es un gusanito de un solo cuerpo: el degradé cuenta cómo te fue, de verde (justo) a rojizo (lejos) */
-const BIENC = "#a5c996", MALC = "#dc9d94", NEUTRO = "#c3d3a6";
+const BIENC = "#85c56b", MALC = "#e0796c", NEUTRO = "#b9d18f";
 function gusano(L, p, i, cx, voz, act, y0, y1, Y, nh, t, T) {
   const G = L.gu || (L.gu = { v: 0, q: 0 }), r = clamp(nh * .32, 8, 17), largo = r * 15, dt = Math.min(.05, (T - (G.T || T)) / 1000); G.T = T;
   const meta = voz ? clamp(Y(voz[5]), y0 + r, y1 - r) : G.y == null ? (y0 + y1) / 2 : G.y; if (G.y == null) G.y = meta; G.y += (meta - G.y) * (1 - Math.exp(-dt * 9)); G.v += ((voz ? 1 : 0) - G.v) * (1 - Math.exp(-dt * 7));
@@ -169,7 +176,7 @@ function ficha(k, xr, y, w, a, viva, E, T) {
   const p = pj(k), c = cj(k), z = a / 100, x = xr - w, pasa = ((song.metas || [])[k] || {}).pasa || (S.niveles[S.level] || {}).pasa || 5000, e = est[k] || { n: 0, s: 0 }, pt = shown[k] || 0, f = clamp(pt / pasa, 0, 1), chicaF = w < 300 * z, r = 33 * z, ax = x + 14 * z + r, ay = y + a / 2 - (chicaF ? 0 : 7 * z);
   g.save(); if (!viva) g.globalAlpha = .62; g.shadowColor = "#5a452f40"; g.shadowBlur = 12 * z; g.shadowOffsetY = 3; g.fillStyle = E.pa; rr(x, y, w, a, 22 * z); g.fill(); g.shadowColor = "transparent"; g.fillStyle = c + "44"; g.fill(); g.lineWidth = 2.5; g.strokeStyle = c; g.stroke(); g.save(); rr(x, y, w, a, 22 * z); g.clip(); flor(xr - 6 * z, y + 6 * z, 17 * z, 5, c, "#fffaf0", T / 9000); flor(xr - 34 * z, y + 2 * z, 10 * z, 5, "#fffaf0", "#f3d58a", -T / 9000); g.restore();
   g.lineWidth = 6 * z; g.lineCap = "round"; g.strokeStyle = E.li; g.beginPath(); g.arc(ax, ay, r, 0, 7); g.stroke(); g.fillStyle = "#fffdf6"; g.beginPath(); g.arc(ax, ay, r - 3 * z, 0, 7); g.fill(); if (f > .005) { g.strokeStyle = c; g.beginPath(); g.arc(ax, ay, r, -Math.PI / 2, -Math.PI / 2 + f * 6.283); g.stroke(); g.lineWidth = 1.5; g.strokeStyle = E.le + "55"; g.beginPath(); g.arc(ax, ay, r + 3.5 * z, -Math.PI / 2, -Math.PI / 2 + f * 6.283); g.stroke() }
-  const le = E.osc ? E.le : "#f6ecca", tx = (s, x, y, f, al = "left", an) => { g.font = f; g.textAlign = al; let q = s; if (an && g.measureText(q).width > an) { while (q.length > 1 && g.measureText(q + "…").width > an) q = q.slice(0, -1); q += "…" } g.fillText(q, x, y) }; g.fillStyle = le; tx(p.icon, ax, ay + 12 * z, ARIAL(34 * z, 400), "center");
+  const le = E.osc ? E.le : "#f6ecca", tx = (s, x, y, f, al = "left", an) => { g.font = f; g.textAlign = al; let q = s; if (an && g.measureText(q).width > an) { while (q.length > 1 && g.measureText(q + "…").width > an) q = q.slice(0, -1); q += "…" } g.fillText(q, x, y) }; g.fillStyle = le; if (AVA.con(p)) { const im = AVA.img(p, viva ? undefined : "normal"); if (im.complete && im.naturalWidth) { g.save(); g.beginPath(); g.arc(ax, ay, r - 3 * z, 0, 7); g.clip(); g.drawImage(im, ax - r + 3 * z, ay - r + 3 * z, 2 * r - 6 * z, 2 * r - 6 * z); g.restore() } } else tx(p.icon, ax, ay + 12 * z, ARIAL(34 * z, 400), "center");
   const x2 = ax + r + 13 * z, n = Math.round(pt).toLocaleString("es-AR"), zp = chicaF ? 27 * z : 42 * z; g.font = POP(zp); const wp = Math.max(g.measureText("0.000").width, g.measureText(n).width);
   if (chicaF) { tx(p.name, x2, y + 38 * z, ARIAL(18 * z), "left", xr - x2 - 12 * z); tx(n, x2, y + 70 * z, POP(zp)); g.restore(); return }
   tx(n, xr - 16 * z, y + 48 * z, POP(zp), "right"); const lib = xr - 28 * z - wp - x2; tx(p.name, x2, y + 31 * z, ARIAL(23 * z), "left", lib); g.globalAlpha *= .85; tx(p.lema || `Nivel ${level(p.xp || 0)[0]}`, x2, y + 50 * z, ARIAL(14 * z, 400), "left", lib); g.globalAlpha = viva ? 1 : .62;
@@ -180,8 +187,8 @@ function ficha(k, xr, y, w, a, viva, E, T) {
 const GROSOR = { calentar: 1.3, facil: 1.15, normal: 1, dificil: .84, experto: .7 };
 const OSC = { [VERDE]: "#55783f", [NARANJA]: "#94651f", [ROJO]: "#a3574c" };
 function lane(L, y, H, ley, t, T, junta) {
-  const E = E0(), CE = E.ce || "#9fd0cc", ch = chica(), Hp = H - ley, pie = ch ? 8 : 16, zf = clamp(Hp * .25 / 100, ch ? .56 : .6, 1), af = 100 * zf, cab = af + 14, q = (Hp - pie - cab) / (L.hi - L.lo), Y = m => y + Hp - pie - (paso(m + L.oct) - L.lo) * q, nh = clamp(q * 2.1 * (GROSOR[S.level] || 1), ch ? 15 : 22, ch ? 42 : 66), x0 = ch ? 46 : 112, x1 = W - (ch ? 12 : 46);
-  const alto = ley || clamp((HH - 64 - BAR.al) * .26, 170, 360), AT = W - (ch ? 40 : 330), pg = pantallas(L, x0, x1, alto, AT, LETRA[pj(L.ks[0]).letra] || 1), i = cual(pg, t), p = pg[i];
+  const E = E0(), CE = E.ce || (E.osc ? "#1f9ecb" : "#6fd6fb"), ch = chica(), Hp = H - ley, pie = ch ? 8 : 16, zf = clamp(Hp * .25 / 100, ch ? .56 : .6, 1), af = 100 * zf, cab = af + 14, q = (Hp - pie - cab) / (L.hi - L.lo), Y = m => y + Hp - pie - (paso(m + L.oct) - L.lo) * q, nh = clamp(q * 2.1 * (GROSOR[S.level] || 1), ch ? 15 : 22, ch ? 42 : 66), x0 = ch ? 46 : 112, x1 = W - (ch ? 12 : 46);
+  const alto = ley || clamp((HH - 64 - BAR.al) * .26, 170, 360), AT = Math.min(W - (ch ? 28 : 290), 1500), pg = pantallas(L, x0, x1, alto, AT, LETRA[pj(L.ks[0]).letra] || 1), i = cual(pg, t), p = pg[i];
   if (L.i0 !== i) { L.sube = i === L.i0 + 1; L.i0 = i; L.tc = T } const pasoP = blando(clamp((T - L.tc) / 800, 0, 1));
   const fo = g.createLinearGradient(0, y, 0, y + Hp); fo.addColorStop(0, E.f0); fo.addColorStop(1, E.f1); g.fillStyle = fo; g.fillRect(0, y, W, Hp); g.save(); g.beginPath(); g.rect(0, y, W, H); g.clip();
   /* pentagrama: Mi4 Sol4 Si4 Re5 Fa5 */
@@ -200,14 +207,15 @@ function lane(L, y, H, ley, t, T, junta) {
     if (!sin) { const nm = (gold && !past ? "★ " : "") + nota12(n.p); if (nm !== nomAnt && x - xAnt > (ch ? 22 : 32)) { g.textAlign = "left"; g.font = ARIAL(ch ? 11 : 15); g.fillStyle = E.tn || E.tx; g.fillText(nm, x + 3, yy - 6); xAnt = x } nomAnt = nm } g.globalAlpha = 1;
   }
   /* la letra: dos bloques quietos. Se canta uno mientras el otro ya muestra lo que viene */
-  if (ley && p) {
+  if (ley && L.bl && L.bl.length) {
+    const pg = L.bl, i = Math.max(0, cual(L.bl, t) < 0 ? pg.length - 1 : cual(L.bl, t));
     const b = y + Hp, mit = (ley - 26) / 2, fila = mit / (L.nr || 2); L.pone = L.pone || [-1, -1];
     for (const m of [0, 1]) { const quiere = i % 2 === m ? i : i + 1; if (L.pone[m] !== quiere) { L.pone[m] = quiere; L["tm" + m] = T + (i % 2 === m ? 0 : 350) } }
-    const yb0 = b + 13 + (i % 2) * mit; L.fy = L.fy == null || L.fk !== H ? yb0 : L.fy + (yb0 - L.fy) * .09; L.fk = H; g.fillStyle = E.cu + "88"; rr(14, L.fy - 1, W - 28, mit - 1, 14); g.fill();
+    const yb0 = b + 13 + (i % 2) * mit; L.fy = L.fy == null || L.fk !== H ? yb0 : L.fy + (yb0 - L.fy) * .09; L.fk = H; g.fillStyle = E.noche ? E.cu : E.cu + "aa"; rr(14, L.fy - 1, W - 28, mit - 1, 14); g.fill();
     for (const m of [0, 1]) {
       const o = pg[L.pone[m]]; if (!o) continue; const af = blando(clamp((T - L["tm" + m]) / 650, 0, 1)), va = L.pone[m] === i, y0 = b + 13 + m * mit + (mit - o.r.length * fila) / 2;
-      o.r.forEach((q, j) => { const yy = y0 + fila * (j + .5) + q.f * .35, an = q.an * q.f, xl = W / 2 - an / 2, lleno = pintado(q, t) * q.f, dq = deQuien(q.l); g.globalAlpha = af * (va ? 1 : .72); g.textAlign = "left"; g.font = ARIAL(q.f, 600);
-        if (lleno > 0) { g.fillStyle = E.ce2 || "#dfeee9"; rr(xl - 7, yy - q.f * .92, lleno + 12, q.f * 1.24, q.f * .3); g.fill() } g.fillStyle = E.le; g.fillText(q.tx, xl, yy);
+      o.r.forEach((q, j) => { const yy = y0 + fila * (j + .5) + q.f * .35, an = q.an * q.f, xl = W / 2 - an / 2, lleno = pintado(q, t) * q.f, dq = deQuien(q.l); g.globalAlpha = af * (va ? 1 : .82); g.textAlign = "left"; g.font = ARIAL(q.f, 600);
+        g.fillStyle = E.le; g.fillText(q.tx, xl, yy);
         if (lleno > 0) { g.save(); g.beginPath(); g.rect(xl - 4, yy - q.f, lleno + (lleno >= an - .5 ? 8 : 4), q.f * 1.4); g.clip(); g.fillStyle = CE; g.fillText(q.tx, xl, yy); g.restore() }
         if (dq >= 0) { const im = CHIBI.img(CHIBI.de(pj(dq)), "canta"), al = q.f * 1.5; g.fillStyle = cj(dq); rr(xl - 13 - q.f * 1.2, yy - q.f * .95, q.f * 1.25, q.f * 1.25, q.f * .4); g.fill(); im.complete && im.naturalWidth && g.drawImage(im, 0, 10, 288, 210, xl - 13 - q.f * 1.22, yy - q.f * .95, q.f * 1.3, q.f * .95) } }); g.globalAlpha = 1;
     }
@@ -220,7 +228,7 @@ function lane(L, y, H, ley, t, T, junta) {
   /* cuenta regresiva: 3, 2, 1 antes de entrar */
   if (p) { const falta = p.s - t, libre = i ? p.s - pg[i - 1].e : 99; if (falta > 0 && libre >= 3.2) { const m = y + cab + (Hp - cab) / 2; if (falta <= 3) { const n = Math.ceil(falta), u = n - falta, z = Math.min(Hp * .17, 62) * (1.12 - u * .12); g.globalAlpha = u > .75 ? (1 - u) * 4 : Math.min(1, u * 6 + .2); flor(W / 2, m, z * 1.25, 8, "#fbdfe3", "#f8e6a8", u * .2); g.textAlign = "center"; texto(String(n), W / 2, m + z * .34, POP(z), "#a3556c", 0); g.globalAlpha = 1 } else { g.textAlign = "center"; g.font = POP(ch ? 17 : 26); g.fillStyle = E.tn || E.tx; g.fillText(`Entrás en ${Math.ceil(falta)}`, W / 2, m) } } }
   /* tablero: nota que va y nota que hacés */
-  const obj = act && an.p != null ? an : (c.find(k => k.n.s > t && k.n.p != null && k.n.t !== "f") || (pg[i + 1] ? pg[i + 1].c.find(k => k.n.p != null) : null) || {}).n, ob = obj || null, z = clamp(zf, .6, 1), caja = (x, tit, val, c, sub) => { const w = 132 * z, a = 58 * z; g.fillStyle = c; rr(x, y + 10, w, a, 16 * z); g.fill(); g.lineWidth = 1.5; g.strokeStyle = TINTA; g.stroke(); g.textAlign = "left"; g.fillStyle = "#4a3222"; g.font = ARIAL(12 * z, 600); g.fillText(tit, x + 11 * z, y + 10 + 23 * z); if (sub) g.fillText(sub, x + 11 * z, y + 10 + 43 * z); g.textAlign = "right"; g.font = ARIAL(29 * z); g.fillText(val, x + w - 10 * z, y + 10 + 40 * z) };
+  const obj = act && an.p != null ? an : (c.find(k => k.n.s > t && k.n.p != null && k.n.t !== "f") || (pg[i + 1] ? pg[i + 1].c.find(k => k.n.p != null) : null) || {}).n, ob = obj || null, z = clamp(zf, .6, 1), caja = (x, tit, val, c, sub) => { const w = 132 * z, a = 58 * z; const os = E.noche && /^#(fffaf0|efe6d2)$/.test(c); g.fillStyle = os ? E.pa : c; rr(x, y + 10, w, a, 16 * z); g.fill(); g.lineWidth = 1.5; g.strokeStyle = os ? E.bo : TINTA; g.stroke(); g.textAlign = "left"; g.fillStyle = os ? E.le : "#4a3222"; g.font = ARIAL(12 * z, 600); g.fillText(tit, x + 11 * z, y + 10 + 23 * z); if (sub) g.fillText(sub, x + 11 * z, y + 10 + 43 * z); g.textAlign = "right"; g.font = ARIAL(29 * z); g.fillText(val, x + w - 10 * z, y + 10 + 40 * z) };
   const xb = ch ? 12 : 22, dor = ob && (ob.t === "g" || ob.t === "rg"); caja(xb, act ? "CANTÁ" : "VIENE", ob ? nota12(ob.p) : "–", dor ? "#f8e6a8" : "#fffaf0", dor ? "×2" : ""); if (!ch || W > 560) caja(xb + 142 * z, "HACÉS", voz ? nota12(voz[5]) : "–", voz ? voz[6] : "#efe6d2", voz && act && voz[4] != null && voz[6] !== VERDE ? (err[L.i] > 0 ? "▼ bajá" : "▲ subí") : voz && voz[6] === VERDE && act && an.p != null && nota12(voz[5]) === nota12(an.p) ? "¡ahí!" : "");
   let xr = W - 14; const nk = L.ks.length, hueco = W - 28 - (xb + 284 * z) - (ch ? -140 * z : 0); [...L.ks].reverse().forEach(k => { const viva = an && an.who ? jug[k].who === an.who : true; shown[k] = (shown[k] || 0) + ((score[k] || 0) - (shown[k] || 0)) * .12; const w = nk > 1 ? Math.min(214 * zf, hueco / nk - 8) : Math.min(430 * zf, hueco); ficha(k, xr, y + 7, w, af, viva, E, T); xr -= w + 10 });
   g.restore(); const R = Math.min(Hp * .17, W * .09, 78); boom.filter(b => b.L === L).forEach(b => { if (b.x == null) b.x = cx < W / 2 ? .72 : .3; estallido(W * b.x, y + cab + R * .9, R, b, T) });

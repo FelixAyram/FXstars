@@ -39,7 +39,7 @@ def base_settings():
                 favs=[], usdb_user="", usdb_pw="", yt="", auto=True, cache_gb=4, record=True, first=True, spkvoz=False, skip=True, calib=[None, None],
                 turnos=False, grupo=[], saltar=False, corte=True, fx=.7, musica=.35, botones=.6, intro=True, estilo="pradera", pastel=True, margen=[-9, -9], carpetas=[],
                 modo="cantar", inst="ukelele", texto=1.15, vozmia=True, latino=False, nombres=True, silabas=True, competi=False, parlante=[None, None],
-                rival="", album=[], cuarta=True, vozmeme=True)
+                rival="", album=[], cuarta=True, vozmeme=True, tema="claro")
 
 
 class Store:
@@ -114,6 +114,10 @@ class Store:
             p["lema"] = " ".join(str(m["lema"]).split())[:60]
         if re.fullmatch(r"[a-z]{2,12}", str(m.get("mascota"))):
             p["mascota"] = m["mascota"]
+        if isinstance(m.get("ava"), dict):               # solo letras, números y colores: después se dibuja
+            p["ava"] = {k: str(v) for k, v in list(m["ava"].items())[:14] if re.fullmatch(r"[a-z]{2,10}", str(k)) and re.fullmatch(r"[a-zA-Z0-9#,]{0,80}", str(v))}
+        if m.get("cara") in ("avatar", "icono"):
+            p["cara"] = m["cara"]
         if "efecto" in m:
             p["efecto"] = str(m["efecto"])[:24]
         self.save()
