@@ -94,11 +94,11 @@ def spec_to_time(S, tmp, out):
 
 
 @njit(cache=True, nogil=True, fastmath=True)
-def aec_block(x, refs, X, W, Pk, A, tmp, tmp2, e_out, Yf):
+def aec_block(x, refs, X, W, V, Pk, A, tmp, tmp2, e_out, Yf):
     """Cancelador de eco: filtro de Kalman por particiones en frecuencia (Enzner y Vary)
     con dos referencias, izquierda y derecha. La ganancia de Kalman baja sola cuando
     cantás encima y sube cuando solo queda eco, sin detector de doble habla.
-    A: 0 puntero, 1 Ee, 2 Ex, 3 partición a restringir, 4 fuga, 5.. psd residual, luego refs previas"""
+    A: 0 puntero, 1 Ee, 2 Ex, 3 si la propia voz sale por el parlante, 4 fuga, 5.. psd residual, luego refs previas"""
     ptr = (int(A[0]) - 1) % PART
     A[0] = ptr
     pw = 0.0
@@ -121,6 +121,22 @@ def aec_block(x, refs, X, W, Pk, A, tmp, tmp2, e_out, Yf):
             for k in range(NB):
                 Yf[k] += W[ch, m, k] * X[ch, q, k]
     spec_to_time(Yf, tmp, tmp2)
+    # el filtro aprende de un bloque al otro: si la predicción cambiara de golpe quedaría un escalón cada 5,3 ms, que se
+    # oye como interferencia. Se pasa de a poco del filtro anterior al nuevo dentro del bloque.
+    yv = np.empty(B)
+    for i in range(B):
+        yv[i] = tmp2[B + i].real
+    vo = np.zeros(NB, np.complex128)
+    for ch in range(2):
+        for m in range(PART):
+            q = (ptr + m) % PART
+            for k in range(NB):
+                vo[k] += V[ch, m, k] * X[ch, q, k]
+                V[ch, m, k] = W[ch, m, k]
+    spec_to_time(vo, tmp, tmp2)
+    for i in range(B):
+        u = (i + 0.5) / B
+        tmp2[B + i] = u * yv[i] + (1 - u) * tmp2[B + i].real
     Ee = 0.0
     Ex = 0.0
     for i in range(B):
@@ -133,7 +149,9 @@ def aec_block(x, refs, X, W, Pk, A, tmp, tmp2, e_out, Yf):
         W[:, :, :] = 0
         Pk[:, :, :] = 0.05
         A[1] = A[2]
-        e_out[:] = x
+        for i in range(B):
+            e_out[i] = x[i] - tmp2[B + i].real * (1 - (i + 0.5) / B)
+        V[:, :, :] = 0
         for k in range(NB):
             Yf[k] = 0
         return
@@ -161,11 +179,24 @@ def aec_block(x, refs, X, W, Pk, A, tmp, tmp2, e_out, Yf):
         tmp[B + i] = e_out[i]
     fft(tmp, False, tmp2)
     E = tmp2[:NB].copy()
+    # cuánto dudar de lo que llega: si el micrófono oye casi solo parlante se aprende rápido; si lo que hay es voz, con
+    # mucha cautela, porque una nota sostenida lo desarmaba y en vez de sacar eco lo agregaba
+    ro = min(1.0, max(0.0, A[o + 3]) ** 2 / (A[2] * A[o + 1] + 1e-14))      # parecido, sin importar la escala
+    A[o + 4] = min(A[o + 4] + 1, 1e6)           # los primeros segundos suelen ser solo música: ahí se aprende a fondo
+    du = 10 ** (1 - ro) if A[o + 4] > 375 else 1.0
+    # si venía cancelando bien y aparece algo que no sabe explicar, es alguien cantando: no se aprende de eso, que una nota
+    # sostenida termina borrada. Si de verdad cambió el cuarto, lo que «venía cancelando» se olvida solo en unos segundos
+    dt = min(1.0, max(0.0, c + A[o] - 1.0 - 0.05))
+    du *= 10 ** (1.5 * dt)
+    qk = 0.005 * 10 ** (-2 * dt)
+    if A[3] > 0:                                 # tu voz también sale por el parlante: si duda, se acopla
+        du, qk = 1.0, 0.00012
     G = np.empty(NB)
     for k in range(NB):
         c = E[k]
-        A[5 + k] = 0.8 * A[5 + k] + 0.2 * (c.real * c.real + c.imag * c.imag)
-        G[k] = A[5 + k] * 1.0 + 1e-7
+        q2 = c.real * c.real + c.imag * c.imag
+        A[5 + k] = 0.8 * A[5 + k] + 0.2 * q2
+        G[k] = du * (A[5 + k] if A[3] > 0 else max(A[5 + k], q2)) + 1e-7      # al entrar la voz, el promedio todavía no se enteró
     for ch in range(2):
         for m in range(PART):
             q = (ptr + m) % PART
@@ -182,18 +213,26 @@ def aec_block(x, refs, X, W, Pk, A, tmp, tmp2, e_out, Yf):
                 W[ch, m, k] += g * complex(c.real, -c.imag) * E[k]
                 w = W[ch, m, k]
                 Pk[ch, m, k] = (0.9999 * (1.0 - 0.5 * g * (c.real * c.real + c.imag * c.imag)) * p
-                                + 0.00012 * (w.real * w.real + w.imag * w.imag) + 1e-9)
-    for r in range(8):                           # restricción temporal, por turnos
-        j = int(A[3])
-        A[3] = (j + 1) % (2 * PART)
-        ch, m = j // PART, j % PART
-        spec_to_time(W[ch, m], tmp, tmp2)
+                                + qk * (w.real * w.real + w.imag * w.imag) + 1e-9)
+    # restricción temporal: cada partición es una respuesta de B muestras y el resto tiene que ser cero. Si se deja para
+    # después, lo que sobra da la vuelta y aparece como un escalón en el borde del bloque. Los dos canales van en una sola FFT.
+    for m in range(PART):
+        if A[3] > 0 and (m + ptr) % 9 >= 1:
+            continue
+        for k in range(NB):
+            a, b = W[0, m, k], W[1, m, k]
+            tmp[k] = complex(a.real - b.imag, a.imag + b.real)
+            if 0 < k < B:
+                tmp[NFFT - k] = complex(a.real + b.imag, b.real - a.imag)
+        fft(tmp, True, tmp2)
         for i in range(B):
-            tmp[i] = tmp2[i].real
+            tmp[i] = tmp2[i]
             tmp[B + i] = 0
         fft(tmp, False, tmp2)
         for k in range(NB):
-            W[ch, m, k] = tmp2[k]
+            z, y = tmp2[k], tmp2[(NFFT - k) % NFFT]
+            W[0, m, k] = complex(0.5 * (z.real + y.real), 0.5 * (z.imag - y.imag))
+            W[1, m, k] = complex(0.5 * (z.imag + y.imag), 0.5 * (y.real - z.real))
 
 
 @njit(cache=True, nogil=True, fastmath=True)
@@ -430,7 +469,7 @@ def snap_note(m, mode, key, scale, target):
 
 
 @njit(cache=True, nogil=True, fastmath=True)
-def voice_block(x, refs, p, target, st, X, W, Pk, A, S, yh, rg, H, C, Z, cx1, cx2, raw16, dry, wet, tk, hx, he):
+def voice_block(x, refs, p, target, st, X, W, V, Pk, A, S, yh, rg, H, C, Z, cx1, cx2, raw16, dry, wet, tk, hx, he):
     """Cadena completa de un micrófono. x entra crudo; `dry` sale procesado (mono),
     `wet` es lo que va a reverb/eco. st: estado escalar (ver VoiceState)."""
     g = 10 ** (p[P_GAIN] / 20)
@@ -444,7 +483,8 @@ def voice_block(x, refs, p, target, st, X, W, Pk, A, S, yh, rg, H, C, Z, cx1, cx
     Yf = np.zeros(NB, np.complex128)
     if p[P_AEC] > 0:
         e = np.empty(B)
-        aec_block(x, refs, X, W, Pk, A, cx1, cx2, e, Yf)
+        A[3] = 1.0 if p[P_MON] > 0 else 0.0
+        aec_block(x, refs, X, W, V, Pk, A, cx1, cx2, e, Yf)
         for i in range(NH - B):                # lo que el cancelador cree que es parlante, para comparar por armónicos
             he[i] = he[i + B]
         for i in range(B):
@@ -800,8 +840,9 @@ class VoiceState:
         self.st[21] = self.st[22] = 1
         self.X = np.zeros((2, PART, NB), np.complex128)
         self.W = np.zeros((2, PART, NB), np.complex128)
+        self.V = np.zeros_like(self.W)         # el filtro del bloque anterior, para fundir
         self.Pk = np.full((2, PART, NB), 0.05)
-        self.A = np.zeros(5 + NB + 2 * B + 4)
+        self.A = np.zeros(5 + NB + 2 * B + 5)
         self.S = np.zeros((7, NB))
         self.S[2] = 1
         self.S[6] = 0.1
@@ -836,20 +877,21 @@ class VoiceState:
     def run(self, x, ref, target=-1.0):
         if ref.ndim == 1:
             ref = np.stack([ref, ref])
-        return voice_block(x, ref, self.p, float(target), self.st, self.X, self.W, self.Pk, self.A,
+        return voice_block(x, ref, self.p, float(target), self.st, self.X, self.W, self.V, self.Pk, self.A,
                            self.S, self.yh, self.rg, self.H, self.C, self.Z, self.c1, self.c2,
                            self.r16, self.dry, self.wet, self.tk, self.hx, self.he)
 
     def mover_aec(self, m, R):
         """La referencia pasa a llegar m bloques más tarde: lo aprendido del cuarto se corre lo mismo en vez de
         perderse. R: (2, (PART + 1) * B) muestras de la referencia ya corrida, hasta justo antes del próximo bloque."""
-        for M, v in ((self.W, 0), (self.Pk, .05)):
+        for M, v in ((self.W, 0), (self.Pk, .02)):
             N = np.full_like(M, v)
             if m > 0:
                 N[:, :PART - m] = M[:, m:]
             else:
                 N[:, -m:] = M[:, :PART + m]
             M[:] = N
+        self.V[:] = self.W
         p = int(self.A[0])
         for k in range(PART):
             a = (PART - 1 - k) * B
@@ -860,6 +902,7 @@ class VoiceState:
     def reset_aec(self):
         self.X[:] = 0
         self.W[:] = 0
+        self.V[:] = 0
         self.Pk[:] = 0.05
         self.A[:] = 0
 
