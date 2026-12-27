@@ -70,7 +70,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {api: 34, arch: x86_64, que: completa, img: google_apis}
+          - {api: 33, arch: x86_64, que: completa, img: default}
+          - {api: 34, arch: x86_64, que: completa, img: default, gpu: swangle_indirect}
           - {api: 35, arch: x86_64, que: completa, img: default}
           - {api: 30, arch: x86_64, que: actualiza, img: default}
           - {api: 26, arch: x86, que: arranque, img: google_apis}
@@ -91,7 +92,7 @@ jobs:
           ram-size: 4096M
           disk-size: 4096M
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu ${{ matrix.gpu || 'swiftshader_indirect' }} -no-boot-anim -camera-back none
           script: bash android/pruebas/emulador.sh ${{ matrix.que }}
       - uses: actions/upload-artifact@v4
         if: always()

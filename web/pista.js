@@ -211,7 +211,7 @@ function lane(L, y, H, ley, t, T, junta) {
     const pg = L.bl, i = Math.max(0, cual(L.bl, t) < 0 ? pg.length - 1 : cual(L.bl, t));
     const b = y + Hp, mit = (ley - 26) / 2, fila = mit / (L.nr || 2); L.pone = L.pone || [-1, -1];
     for (const m of [0, 1]) { const quiere = i % 2 === m ? i : i + 1; if (L.pone[m] !== quiere) { L.pone[m] = quiere; L["tm" + m] = T + (i % 2 === m ? 0 : 350) } }
-    const yb0 = b + 13 + (i % 2) * mit; L.fy = L.fy == null || L.fk !== H ? yb0 : L.fy + (yb0 - L.fy) * .09; L.fk = H; g.fillStyle = E.noche ? E.cu : E.cu + "aa"; rr(14, L.fy - 1, W - 28, mit - 1, 14); g.fill();
+    const yb0 = b + 13 + (i % 2) * mit, tf = performance.now(); L.fy = L.fy == null || L.fk !== H ? yb0 : L.fy + (yb0 - L.fy) * (1 - Math.exp((L.ft - tf) / 140)); L.ft = tf; L.fk = H; g.fillStyle = E.noche ? E.cu : E.cu + "aa"; rr(14, L.fy - 1, W - 28, mit - 1, 14); g.fill();
     for (const m of [0, 1]) {
       const o = pg[L.pone[m]]; if (!o) continue; const af = blando(clamp((T - L["tm" + m]) / 650, 0, 1)), va = L.pone[m] === i, y0 = b + 13 + m * mit + (mit - o.r.length * fila) / 2;
       o.r.forEach((q, j) => { const yy = y0 + fila * (j + .5) + q.f * .35, an = q.an * q.f, xl = W / 2 - an / 2, lleno = pintado(q, t) * q.f, dq = deQuien(q.l); g.globalAlpha = af * (va ? 1 : .82); g.textAlign = "left"; g.font = ARIAL(q.f, 600);
