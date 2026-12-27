@@ -34,8 +34,33 @@ def from_lyrics(lines, mel, off=0.0):
     afinar(out, mel)
     unir(out)
     recortar(out, mel)
+    out = sin_voz(out, mel)
     dudosas(out, mel)
     golden(out)
+    return out
+
+
+def sin_voz(lines, mel, verso=.35, cola=.5):
+    """Saca lo que nadie canta en este video: versos enteros sin voz (finales cortados, partes instrumentales)
+    y colas de palabra donde la voz ya se fue y la medición siguió a un instrumento."""
+    v = np.clip(mel["vocal"], 0, 1) * (.35 + .65 * mel["voiced"])
+    med = lambda s, e: float(v[int(max(0, s) / DT):max(int(max(0, s) / DT) + 1, int(e / DT))].mean()) if s / DT < len(v) - 1 else 0.0
+    if len(lines) < 4:
+        return lines
+    niv = np.array([np.average([med(n["s"], n["e"]) for n in l["notes"]], weights=[n["e"] - n["s"] for n in l["notes"]]) for l in lines])
+    ref = float(np.median(niv))
+    out = []
+    for l, x in zip(lines, niv):
+        if x < verso * ref:
+            continue
+        r = []
+        for n in l["notes"]:
+            if r and n["x"].strip() == "~" and med(n["s"], n["e"]) < cola * min(ref, med(r[-1]["s"], r[-1]["e"])):
+                if n["x"].endswith(" ") and not r[-1]["x"].endswith(" "):
+                    r[-1]["x"] += " "
+                continue
+            r.append(n)
+        out.append(dict(l, notes=r, e=r[-1]["e"]))
     return out
 
 

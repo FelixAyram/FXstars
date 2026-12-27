@@ -1,0 +1,60 @@
+"""Huella de voz: aprende el timbre de cada persona y el de lo que vuelve por el parlante, y dice a cuál se parece lo que
+entra por el micrófono. Estadística clásica sobre la forma del espectro (cepstrum), sin redes neuronales."""
+import numpy as np
+
+N, NC, NB = 1024, 13, 22
+_e = 700 * (np.exp(np.linspace(np.log(1 + 120 / 700), np.log(1 + 7000 / 700), NB + 2)) - 1)
+_f = np.arange(N // 2 + 1) * 16000 / N
+BANCO = np.array([np.interp(_f, _e[i:i + 3], [0, 1, 0], 0, 0) for i in range(NB)])
+BANCO /= BANCO.sum(1, keepdims=True)
+COS = np.cos(np.pi * np.arange(1, NC + 1)[:, None] * (np.arange(NB) + .5) / NB) * np.sqrt(2 / NB)
+VENT = np.hanning(N)
+
+
+def timbre(y16):
+    """Últimos 64 ms a 16 kHz -> 13 números que describen el timbre, sin importar el volumen."""
+    return COS @ np.log(BANCO @ np.abs(np.fft.rfft(y16[-N:] * VENT)) ** 2 + 1e-9)
+
+
+class Modelo:
+    """Media y dispersión, con olvido lento."""
+
+    def __init__(self, d=None, tope=3000):
+        self.n, self.tope = 0, tope
+        self.m, self.v = np.zeros(NC), np.ones(NC)
+        try:
+            if d and len(d["m"]) == len(d["v"]) == NC:
+                self.n, self.m, self.v = min(int(d["n"]), tope), np.array(d["m"], float), np.maximum(np.array(d["v"], float), .02)
+        except (KeyError, TypeError, ValueError):
+            pass
+
+    def suma(self, x):
+        self.n = min(self.n + 1, self.tope)
+        k = 1 / self.n
+        d = x - self.m
+        self.m = self.m + k * d
+        self.v = (1 - k) * (self.v + k * d * d) if self.n > 1 else np.ones(NC)
+
+    def ver(self, x):
+        v = self.v + .05
+        return float(-.5 * ((x - self.m) ** 2 / v + np.log(v)).sum())
+
+    def dict(self):
+        return dict(n=self.n, m=[round(float(x), 3) for x in self.m], v=[round(float(x), 3) for x in self.v])
+
+
+class Huella:
+    LISTA = 250                              # mediciones para confiar: unos segundos de voz
+
+    def __init__(self, voz=None, parlante=None):
+        self.voz, self.par = Modelo(voz), Modelo(parlante and dict(parlante, n=min(parlante.get("n", 0), 400)), 1500)
+        self.l = 0.0
+
+    @property
+    def lista(self):
+        return self.voz.n >= self.LISTA and self.par.n >= self.LISTA
+
+    def mira(self, x):
+        """> 0 si se parece más a la persona que al parlante (suavizado, unas 9 mediciones)."""
+        self.l += .2 * (max(-25.0, min(25.0, self.voz.ver(x) - self.par.ver(x))) - self.l)
+        return self.l

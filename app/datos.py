@@ -37,7 +37,9 @@ def base_settings():
                 mix=dict(song=.8, master=.9, vocal=.15, rev_size=.5, rev_damp=.35, del_time=.28, del_fb=.3),
                 offs=[0, 0], level="normal", duet="duelo", quality=720, dim=.3, bleed=True, folders=[],
                 favs=[], usdb_user="", usdb_pw="", yt="", auto=True, cache_gb=4, record=True, first=True, spkvoz=False, skip=True, calib=[None, None],
-                turnos=False, grupo=[], saltar=False, corte=True, fx=.7, musica=.35, botones=.6, intro=True, estilo="pradera", pastel=True, margen=[-9, -9], carpetas=[])
+                turnos=False, grupo=[], saltar=False, corte=True, fx=.7, musica=.35, botones=.6, intro=True, estilo="pradera", pastel=True, margen=[-9, -9], carpetas=[],
+                modo="cantar", inst="ukelele", texto=1.15, vozmia=True, latino=False, nombres=True, silabas=True, competi=False, parlante=[None, None],
+                rival="", album=[], cuarta=True, vozmeme=True)
 
 
 class Store:
@@ -56,6 +58,9 @@ class Store:
                 self.s["estilo"] = "pradera"
                 for p in self.s["profiles"]:
                     p["color"] = VIEJOS.get(p["color"], p["color"])
+            yo = next((p for p in self.s["players"] if p), self.s["profiles"][0]["id"])
+            for x in self.s["favs"] + self.s["carpetas"]:        # antes eran de todos: quedan para quien venía cantando
+                x.setdefault("p", yo)
             if not isinstance(self.s["rt"], list):
                 self.s["rt"] = [0, 0]
             for i, c in enumerate(self.s["calib"]):  # calibrado con el micrófono dormido: midió silencio puro y abrió todo
@@ -107,6 +112,8 @@ class Store:
                 p[k] = m[k]
         if "lema" in m:
             p["lema"] = " ".join(str(m["lema"]).split())[:60]
+        if re.fullmatch(r"[a-z]{2,12}", str(m.get("mascota"))):
+            p["mascota"] = m["mascota"]
         if "efecto" in m:
             p["efecto"] = str(m["efecto"])[:24]
         self.save()
@@ -123,6 +130,8 @@ class Store:
         if len(s["profiles"]) < 2 or not self.profile(pid):
             return
         s["profiles"] = [p for p in s["profiles"] if p["id"] != pid]
+        for k in ("favs", "carpetas"):
+            s[k] = [x for x in s[k] if x.get("p") != pid]
         s["players"] = [None if x == pid else x for x in s["players"]]
         s["grupo"] = [x for x in s["grupo"] if x != pid]
         s["turnos"] = s["turnos"] and len(s["grupo"]) > 1
@@ -149,12 +158,34 @@ class Store:
             self.save()
         return dict(record=best is None or res["score"] > best, prev=best, xp=gain)
 
+    def liga(self, pid, score, dif, ok=False, deja=False):
+        """Rango competitivo: 100 puntos por escalón, 300 por liga. Se compara el puntaje con el que se espera de ese rango."""
+        p = self.profile(pid)
+        if not p:
+            return None
+        g = p.setdefault("liga", dict(p=0, max=0, n=0, g=0, h=None))
+        a = g["p"]
+        x = score / (1.15 - .3 * dif)                        # un tema bravo vale más
+        if deja:
+            d = -20
+        else:
+            d = max(-35, min(45, (x - 3200 - 2.4 * a) / 1000 * 22))
+            if g["n"] < 5:                                   # las primeras ubican rápido
+                d = d * 1.6 if d > 0 else d * .6
+            d = int(round(d)) or (1 if ok else -1)
+            hab = max(0, min(100, x / 90))
+            g["h"] = round(hab if g["h"] is None else g["h"] + (hab - g["h"]) / min(10, g["n"] + 1), 1)
+        g["p"] = max(0, a + d)
+        g["max"], g["n"], g["g"] = max(g["max"], g["p"]), g["n"] + 1, g["g"] + (g["p"] > a)
+        self.save()
+        return dict(antes=a, p=g["p"], d=g["p"] - a if g["p"] == 0 else d, n=g["n"])
+
     def carpeta(self, m):
-        """Carpetas de canciones de la persona: crear, renombrar, borrar, agregar y quitar temas."""
+        """Carpetas de canciones, cada una de un perfil: crear, renombrar, borrar, agregar y quitar temas."""
         cs, a = self.s["carpetas"], m.get("a")
         c = next((x for x in cs if x["id"] == m.get("id")), None)
         if a == "nueva":
-            c = dict(id=f"c{int(time.time() * 1000)}", name="Carpeta nueva", icon="📁", songs=[])
+            c = dict(id=f"c{int(time.time() * 1000)}", name="Carpeta nueva", icon="📁", songs=[], p=m["p"] if self.profile(m.get("p")) else self.s["profiles"][0]["id"])
             cs.append(c)
         if not c:
             return None
@@ -172,6 +203,29 @@ class Store:
                 c["songs"].insert(0, v)
         self.save()
         return c
+
+    def meta(self, pid, level, dif):
+        """Puntos para aprobar, a medida: parte del nivel, mira lo difícil que es el tema y cómo viene cantando la persona."""
+        aj = lambda x: 1.15 - .3 * x                         # tema tranquilo pide más, tema bravo pide menos
+        base = LEVELS.get(level, LEVELS["normal"])[3]
+        m, n, prom = base * aj(dif), 0, None
+        if pid:
+            ps = self._q("select score, extra from plays where profile=? and level=? and v=? and substr(song,1,3)<>'ej_' order by t desc limit 14", (pid, level, PUNTAJE))
+            v = []
+            for p in ps:
+                e = json.loads(p["extra"] or "{}")
+                if e.get("sang", 100) >= 40:                 # las abandonadas no cuentan
+                    v.append(p["score"] * aj(dif) / aj(e.get("dif", .5)))
+            v = sorted(v[:10])
+            n = len(v)
+            if n:
+                prom = v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2
+                w = min(.85, n / (n + 3))
+                m = (1 - w) * m + w * prom * .96
+        m = int(round(max(base * .5, min(base * 1.6, 8500, m)) / 50) * 50)
+        tema = "tranquilo" if dif < .33 else "intermedio" if dif < .62 else "bravo"
+        txt = f"Sale de {'tu última canción' if n == 1 else f'tus últimas {n} canciones'} en este nivel y de que el tema es {tema}." if n else f"Sale del nivel y de que el tema es {tema}. Cuando cantes más, se ajusta a vos."
+        return dict(pasa=m, dif=round(dif, 2), tema=tema, n=n, prom=prom and int(prom), texto=txt)
 
     def ranking(self, song=None):
         w, a = ("where song=?", (song,)) if song else ("", ())

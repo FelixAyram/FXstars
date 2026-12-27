@@ -82,12 +82,12 @@ def acceso():
 $w = New-Object -ComObject WScript.Shell
 foreach ($d in $env:KF_DIR, [Environment]::GetFolderPath('Desktop')) {
   if (-not $d) { continue }
-  $s = $w.CreateShortcut((Join-Path $d 'Canto de Hadas.lnk'))
+  $s = $w.CreateShortcut((Join-Path $d 'FXstars.lnk'))
   $s.TargetPath = Join-Path $env:KF_DIR 'Karaoke.bat'
   $s.WorkingDirectory = $env:KF_DIR
   $s.IconLocation = (Join-Path $env:KF_DIR 'web\icono.ico') + ',0'
   $s.WindowStyle = 7
-  $s.Description = 'Canto de Hadas'
+  $s.Description = 'FXstars'
   $s.Save()
 }"""
     try:

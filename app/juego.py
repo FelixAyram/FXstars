@@ -200,6 +200,20 @@ class Player:
                     rank=next(n for k, n in RANGOS if s >= k))
 
 
+def dificultad(notas):
+    """0 (tranquilo) a 1 (bravo): notas por segundo, saltos y rango. notas: [inicio, fin, midi]"""
+    ns = [n for n in notas if n[2] is not None]
+    if len(ns) < 12:
+        return .4
+    p = np.array([n[2] for n in ns], float)
+    ritmo = len(ns) / max(1.0, sum(n[1] - n[0] for n in ns))
+    salto = np.array([abs(b[2] - a[2]) for a, b in zip(ns, ns[1:]) if b[0] - a[1] < 1] or [0])
+    rango = np.percentile(p, 95) - np.percentile(p, 5)
+    c = lambda x: float(min(1, max(0, x)))
+    return .35 * c((ritmo - 2) / 3) + .3 * c((salto.mean() - 1.2) / 2.3) + .35 * c((rango - 7) / 11)
+
+
+AYUDA = 4                             # cuánto se afloja el margen cuando el timbre es el de la persona
 TOPE = 4.5                              # más que esto taparía a quien canta bajito
 
 
@@ -214,6 +228,7 @@ class Game:
         self.cuela = [[], []]                # cuánto pasa del parlante, por encima de lo estimado, cuando nadie canta
         self.floor = [-60.0, -60.0]          # ruido de la habitación, medido en vivo
         self.t = 0.0
+        self.huella = [None, None]           # timbre de quien canta en cada micrófono (app/huella.py)
 
     def frame(self, f):
         """f: (micrófono, tiempo, nota, claridad, nivel dB, eco estimado dB)"""
@@ -235,8 +250,21 @@ class Game:
             m = self.margen[i]
             if len(c) > 60:                                 # aprendido en este tema: el cuarto y el volumen cambian
                 m = max(m, min(TOPE, sorted(c)[int(len(c) * .9)] + 1))
-            if db < f[5] + m:
+            sobre = db - f[5]
+            h = self.huella[i] if len(f) > 6 and f[6] is not None else None
+            if h:
+                x = np.asarray(f[6])
+                if sobre < 2 or c and not any(a < t < b for a, b in self.vers):
+                    h.par.suma(x)                           # esto seguro es el parlante
+                elif act and sobre > 13 and clar > .45:
+                    h.voz.suma(x)                           # y esto, seguro la persona
+                if h.lista:
+                    q = h.mira(x)
+                    m = m - AYUDA if q > 0 else min(TOPE + 3, m + min(3, -.6 * q))
+            if sobre < m:
                 act = False
+        elif len(f) > 6 and f[6] is not None and self.huella[i] and act and clar > .5 and f[5] <= -80:
+            self.huella[i].voz.suma(np.asarray(f[6]))       # con auriculares todo lo que entra es la persona
         if clar < CLARA:
             midi = 0.0
         # si el otro canta mucho más fuerte, lo que entra acá es su voz filtrándose

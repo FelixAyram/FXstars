@@ -15,7 +15,8 @@ import wave
 import numpy as np
 
 from . import calibrar
-from .dsp import (B, DEFAULTS, FS, PART, Reverb, VoiceState, delay_block, limiter, mix_song, resample_read)
+from .dsp import (B, DEFAULTS, FS, NYIN, PART, Reverb, VoiceState, delay_block, limiter, mix_song, resample_read)
+from .huella import timbre
 
 RSZ = 1 << 16
 HS = 1 << 18            # 5,4 s de memoria de lo que sonó y de lo que entró
@@ -210,6 +211,11 @@ class Engine:
         self.capt = np.zeros((2, HS))               # lo que entró por cada micrófono, al mismo compás
         self.hw = 0
         self.frames = collections.deque(maxlen=4000)
+        self.oye = False                       # escuchar un instrumento: acordes y golpes
+        self.m16 = np.zeros((2, 8192))         # último medio segundo de cada micrófono, ya sin el eco (16 kHz)
+        self.golpes = collections.deque(maxlen=200)
+        self.env = np.full((2, 3), 1e-6)       # nivel rápido, nivel lento, tiempo del último golpe
+        self.nc = 0
         self.xr = 0
         self.outlat = 0.02
         self.load = 0.0
@@ -302,8 +308,10 @@ class Engine:
             tt = self.targ[i]
             tgt = tt[ti] if 0 <= ti < len(tt) else -1.0
             fresh = v.run(x, ref, tgt)
+            if self.oye:
+                self.escucha(i, v, sp)
             if fresh:
-                self.frames.append((i, sp / FS, v.st[4], v.st[5], v.st[1], 10 * math.log10(v.st[19] + 1e-12)))
+                self.frames.append((i, sp / FS, v.st[4], v.st[5], v.st[1], 10 * math.log10(v.st[19] + 1e-12), [round(float(x), 3) for x in timbre(v.yh[:NYIN])]))
             if rec is not None and v.p[3] <= 0:
                 nv[i] = np.stack([v.dry, v.wet], 1).astype(np.float32)
                 rec["lat"][i].append(self.lat(i))
@@ -630,6 +638,8 @@ class Engine:
         elif c == "save":
             r, self.rec = self.rec, None            # aparte: armar la grabación tarda y no tiene que trabar lo demás
             threading.Thread(target=self.guardar, args=(r, m["path"], dict(self.g)), daemon=True).start()
+        elif c == "oir":
+            self.oye = bool(m["on"])
         elif c == "calx":
             self.cal = None
             self.ncal += 1
@@ -654,6 +664,33 @@ class Engine:
             self.tell(ev="error", msg=traceback.format_exc())
         self.tell(ev="saved", path=path, ok=ok)
 
+    def escucha(self, i, v, sp):
+        n = ((int(v.st[2]) - 1) % 3 + B - int(v.st[2])) // 3      # 85 u 86 muestras, según cómo cae el diezmado
+        z = self.m16[i]
+        z[:-n] = z[n:]
+        z[-n:] = v.r16[:n]
+        e = self.env[i]
+        r = float(np.sqrt(np.mean(v.r16[:n] ** 2)) + 1e-7)
+        e[0] += .5 * (r - e[0])
+        t = sp / FS + .029
+        if e[0] > 2.2 * e[1] and e[0] > 10 ** (-46 / 20) and abs(t - e[2]) > .1:
+            e[2] = t
+            self.golpes.append((i, round(t, 3)))
+        e[1] += (.06 if r > e[1] else .02) * (r - e[1])
+
+    def croma(self, i):
+        """Cuánto suena cada una de las doce notas en el micrófono, de 0 a 99."""
+        if not hasattr(self, "mapa"):
+            from .acordes import _mapa
+            self.mapa = _mapa(75, 1500)
+            self.han = np.hanning(8192)
+        m = np.abs(np.fft.rfft(self.m16[i] * self.han))
+        s = m.copy()
+        s[8:-8] = m[8:-8] - .5 * (np.minimum(m[:-16], m[16:]) + .5 * (m[3:-13] + m[13:-3]))
+        c = self.mapa @ np.sqrt(np.maximum(0, s))
+        c = c[::3] + .5 * (np.roll(c, 1)[::3] + np.roll(c, -1)[::3])
+        return [int(x) for x in c / (c.max() + 1e-9) * 99]
+
     def salida(self, i=0):
         """Cuánto tarda en oírse lo que sale (muestras). Los mejoradores de sonido y el Bluetooth agregan demora que
         Windows no cuenta: si el retardo está medido por parlante, se sabe la verdad."""
@@ -674,6 +711,13 @@ class Engine:
                      pk=float(self.pk), xr=self.xr, load=self.load,
                      lat=[round(self.lat(i) / FS * 1000, 1) if self.readers[i] else None for i in range(2)],
                      un=[r.under if r else 0 for r in self.readers])
+            if self.oye:
+                self.nc += 1
+                if self.nc % 5 == 0:
+                    i = next((k for k in (0, 1) if self.readers[k]), 0)
+                    m["cr"] = [i, self.croma(i), round(float(self.v[i].st[1]), 1), round(10 * math.log10(self.v[i].st[19] + 1e-12), 1)]
+                if self.golpes:
+                    m["at"] = [self.golpes.popleft() for _ in range(len(self.golpes))]
             if self.ended:
                 self.ended = False
                 m["end"] = True

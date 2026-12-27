@@ -1,7 +1,7 @@
 @echo off
 setlocal
 chcp 65001 >nul
-title Canto de Hadas
+title FXstars
 cd /d "%~dp0"
 if not exist "karaoke.py" goto zip
 set "PY=.venv\Scripts\python.exe"

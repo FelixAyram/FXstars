@@ -1,0 +1,36 @@
+# Ranking mundial: cada «Puntaje: …» que alguien abre se valida y se suma a mundial.json, en la rama ranking.
+name: Ranking
+on:
+  issues:
+    types: [opened]
+permissions:
+  contents: write
+  issues: write
+concurrency: ranking
+jobs:
+  sumar:
+    if: startsWith(github.event.issue.title, 'Puntaje:')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      N: ${{ github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Traer la tabla
+        run: |
+          git fetch origin ranking && git worktree add ../tabla origin/ranking || { git worktree add --detach ../tabla && cd ../tabla && git checkout --orphan nueva && git rm -rfq .; }
+      - id: v
+        run: python3 herramientas/ranking.py ../tabla/mundial.json
+      - name: Guardar
+        if: steps.v.outputs.ok == 'si'
+        run: |
+          cd ../tabla
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add mundial.json
+          git diff --cached --quiet || { git commit -qm "Ranking: puntaje $N"; git push -q origin HEAD:ranking; }
+      - name: Responder y cerrar
+        run: |
+          if [ "${{ steps.v.outputs.ok }}" = si ]; then T="¡Anotado! Ya estás en el ranking mundial."; else T="No pude leer el puntaje. Subilo desde el botón de la app, sin cambiar el texto."; fi
+          gh issue close "$N" --repo "$GITHUB_REPOSITORY" --comment "$T"

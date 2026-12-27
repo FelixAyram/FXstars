@@ -18,11 +18,12 @@ import numpy as np
 from aiohttp import WSMsgType, web
 
 from . import actualizar, analysis as an
-from . import ayuda, calibrar, cancion, catalogo, cuenta, ejercicios, engine, letras, sincro, textos, ultrastar, voz
+from . import acordes, rivales, ayuda, mundo, calibrar, cancion, catalogo, cuenta, ejercicios, engine, letras, sincro, textos, ultrastar, voz
 from . import youtube as yt
 from . import EMPAQUETADO, HERE, MOVIL, VERSION, movil
-from .datos import COLORS, NIVELES, Store, seal, unseal
-from .juego import Game
+from .datos import COLORS, NIVELES, PUNTAJE, Store, seal, unseal
+from .huella import Huella, Modelo
+from .juego import Game, dificultad
 
 DATA = os.path.join(HERE, "datos")
 CACHE = os.path.join(DATA, "cache")
@@ -96,13 +97,60 @@ class App:
                 return
             self.loop.call_soon_threadsafe(self.on_engine, m)
 
+    escucho = None
+
+    def aprende_voz(self, fr):
+        """La persona habla o canta sola unos segundos: queda guardado cómo suena su voz en su micrófono."""
+        e = self.escucho
+        piso = self.voice(e["mic"])["gate_db"]
+        for f in fr:
+            if f[0] == e["mic"] and len(f) > 6:
+                e["piso"] = min(e["piso"], f[4]) + .01
+                if f[2] > 0 and f[3] > .45 and f[4] > max(piso, e["piso"] + 14):
+                    e["m"].suma(np.array(f[6]))
+        n = e["m"].n
+        if n >= 500 or time.time() - e["t"] > 30:
+            self.escucho = None
+            p = self.st.profile(e["p"])
+            if p and n >= 250:
+                p["timbre"] = e["m"].dict()
+                self.st.save()
+                self.cast(dict(ev="settings", s=self.pub()))
+            self.cast(dict(ev="tuvoz", ok=n >= 250, a=1))
+        elif time.time() - e["u"] > .2:
+            e["u"] = time.time()
+            self.cast(dict(ev="tuvoz", a=round(n / 500, 2)))
+
+    def huellas(self, guarda=False):
+        """Pone en la partida el timbre de quien canta y el del parlante, o guarda lo que se aprendió cantando."""
+        s, g = self.st.s, self.game
+        if not g or MOVIL:
+            return
+        for i in (0, 1):
+            ps = [p for p in g.p if p.mic == i]
+            f = self.st.profile(ps[0].pid) if len(ps) == 1 else None      # por turnos la voz cambia: ahí manda el nivel
+            h = g.huella[i]
+            if guarda:
+                if f and h and h.voz.n >= 250:
+                    f["timbre"] = h.voz.dict()
+                if h and h.par.n >= 250:
+                    s["parlante"][i] = h.par.dict()
+            elif f and s["vozmia"]:
+                g.huella[i] = Huella(f.get("timbre"), s["parlante"][i])
+        guarda and self.st.save()
+
     def on_engine(self, m):
         ev = m["ev"]
         if ev == "t":
             self.pos, self.play = m["pos"], m["play"]
+            if self.escucho and not m["play"]:
+                self.aprende_voz(m["fr"])
             m["fr"] = [f for f in m["fr"] if abs(f[1] - m["pos"]) < 1.5]      # lo que quedó en el camino de antes de saltar no cuenta
             out = dict(ev="t", p=round(m["pos"], 3), on=m["play"], lv=[[round(x, 3) for x in l] for l in m["lv"]],
                        pk=round(m["pk"], 3), lat=m["lat"], xr=m["xr"], load=round(m["load"], 2))
+            for k in ("cr", "at"):
+                if k in m:
+                    out[k] = m[k]
             g = self.game
             if g and m["play"]:
                 out["tr"] = [r for r in (g.frame(f) for f in m["fr"]) if r]
@@ -114,7 +162,7 @@ class App:
                     out["nt"] = nt
                 out["sc"] = [p.score() for p in g.p]
                 fin = self.song and self.song.get("fin")     # terminó la letra: el puntaje ya, la música sigue de fondo
-                if fin and self.st.s["corte"] and g.t > fin and self.pos > fin and not m.get("end"):
+                if fin and self.st.s["corte"] and self.st.s["modo"] != "tocar" and g.t > fin and self.pos > fin and not m.get("end"):
                     self.cast(out)
                     asyncio.ensure_future(self.finish())
                     return
@@ -205,6 +253,8 @@ class App:
             v = self.voice(i)
             if self.song and v["tune_mode"] == 0 and self.song.get("nopitch"):
                 v["tune_mode"], v["tune_key"], v["tune_scale"] = 1, *self.song["key"]
+            if self.song and self.st.s["modo"] == "tocar":      # la limpieza de voz se come las cuerdas
+                v["denoise"] = 0.0
             self.eng("voice", m=i, p=v)
             if self.game:
                 self.game.gate[i] = v["gate_db"]
@@ -553,7 +603,17 @@ class App:
         if k:
             lines = [dict(l, notes=[dict(n, p=n["p"] + k) if n.get("p") is not None else n for n in l["notes"]]) for l in lines]
         s["final"] = lines
-        self.game = Game(lines, jug, c["level"], s["auto"], [self.voice(i)["gate_db"] for i in (0, 1)], c["bleed"], [max(-3, x) for x in c["margen"]] if c["mode"] == "parlantes" else (-9, -9))
+        if "competi" not in s:                       # se decide al empezar: no se puede cambiar a mitad del tema
+            s["competi"] = bool(c["competi"] and c["modo"] == "cantar" and not s["nopitch"] and not str(s["id"]).startswith("ej_"))
+        s["nivel"] = "normal" if s["competi"] else c["level"]
+        self.game = Game(lines, jug, s["nivel"], s["auto"], [self.voice(i)["gate_db"] for i in (0, 1)], c["bleed"], [max(-3, x) for x in c["margen"]] if c["mode"] == "parlantes" else (-9, -9))
+        self.huellas()
+        s["rival"] = self.rival(s)
+        s["metas"] = []
+        for p in self.game.p:                        # la meta es de cada persona y de este tema
+            m = self.st.meta(p.pid, s["nivel"], dificultad(p.notes))
+            p.pasa = m["pasa"]
+            s["metas"].append(m)
         n = int(s["dur"] * 100) + 2
         ts = []
         for i in (0, 1):
@@ -566,9 +626,47 @@ class App:
             ts.append(t)
         self.eng("targets", t=ts)
 
+    def tabla(self, sid, nivel):
+        """A quién se le puede ganar en este tema."""
+        ps = {p["id"]: p["name"] for p in self.st.s["profiles"]}
+        pr = [dict(id=x["profile"], n=ps[x["profile"]], s=x["score"]) for x in self.st.ranking(sid) if x["profile"] in ps and x["v"] == PUNTAJE]
+        return rivales.tabla(sid, nivel, pr, (mundo._cache[1] or {}).get("filas", ()))
+
+    def rival(self, s):
+        """El rival elegido, con su puntaje en este tema. Un perfil compite con su récord."""
+        k, x = str(self.st.s["rival"] or ""), None
+        if self.st.s["modo"] == "tocar" or str(s["id"]).startswith("ej_"):
+            return None
+        if k.startswith("p:"):
+            if any(p.pid == k[2:] for p in self.game.p) if self.game else False:
+                return None
+            x = next((x for x in self.tabla(s["id"], s["nivel"]) if x["t"] == "p" and x["id"] == k[2:]), None)
+        elif k in rivales.R:
+            x = dict(rivales.ficha(k), t="r", s=rivales.puntos(k, s["id"], s["nivel"]))
+        return x
+
+    def duelo(self, r, s):
+        """Después de cantar: a quiénes superó, quién sigue y cómo salió el duelo."""
+        t = self.tabla(s["id"], s["nivel"])
+        t = [x for x in t if not (x["t"] == "p" and x["id"] == r["pid"])]
+        o = dict(menos=[x for x in t if x["s"] < r["score"]], mas=[x for x in t if x["s"] >= r["score"]][:3])
+        o["n"], o["de"], o["menos"] = len(o["menos"]), len(t), o["menos"][-4:]
+        v, p = s.get("rival"), self.st.profile(r["pid"]) if r["pid"] else None
+        if v:
+            o["rival"], o["gano"] = v, r["score"] > v["s"]
+            if v["t"] == "r" and p and o["gano"]:
+                ve = p.setdefault("torre", [])
+                if v["id"] not in ve and rivales.abierto(v["e"], ve):
+                    a = [rivales.abierto(e, ve) for e in range(len(rivales.ESC))]
+                    ve.append(v["id"])
+                    o["nuevo"] = True
+                    o["abre"] = next((rivales.ESC[e] for e in range(len(a)) if not a[e] and rivales.abierto(e, ve)), None)
+                    self.st.save()
+        return o
+
     def song_msg(self):
         s = self.song
-        return dict(ev="ready", song={k: s[k] for k in ("id", "title", "artist", "thumb", "dur", "src", "sel", "auto", "ms", "mono", "nopitch", "cuts", "partes")}, jug=self.jugadores(), pasa=self.game.p[0].pasa,
+        return dict(ev="ready", song={k: s[k] for k in ("id", "title", "artist", "thumb", "dur", "src", "sel", "auto", "ms", "mono", "nopitch", "cuts", "partes")}, jug=self.jugadores(), metas=s["metas"], competi=s["competi"], rival=s.get("rival"),
                     auto_off=s.get("auto_off", 0), key=self.key, songkey=s["key"], log=s["log"], lines=s["final"],
                     options=[dict(id=c["id"], name=c["name"], sync="notas") for c in s["charts"]] +
                             [dict(id=c["id"], name=c["name"], sync=c["sync"], n=len(c["lines"])) for c in s["lyrics"]],
@@ -595,31 +693,52 @@ class App:
         g, s = self.game, self.song
         if not g or not s:
             return
+        self.huellas(True)
         self.game = None
         res = []
         c = self.st.s
+        if c["modo"] == "tocar":                     # solo instrumento: la cuenta la lleva la pantalla, no hay puntaje de canto
+            self.eng("pause")
+            return self.cast(dict(ev="tocado"))
         if self.pos < s["dur"] - 3:                  # sigue de fondo, más baja y con el cantante
             self.eng("mix", p={**c["mix"], "song": c["mix"]["song"] * .5, "vocal": max(.7, c["mix"]["vocal"])})
         else:
             self.eng("pause")
         modo = "turnos" if c["turnos"] and len(g.p) > 1 else c["duet"] if len(g.p) > 1 else "solo"
-        for p in g.p:
+        for p, meta in zip(g.p, s["metas"]):
             p.lines_done(1e9)
             r = p.result()
+            r["meta"], r["dif"] = meta, meta["dif"]
             r["pid"], r["mic"] = p.pid, p.mic
             if p.pid and self.st.profile(p.pid) and r["score"] > 0:
-                r.update(self.st.add_play(s, p.pid, r, c["level"], modo, s["src"]))
+                r.update(self.st.add_play(s, p.pid, r, s["nivel"], modo, s["src"]))
+            if s["competi"] and p.pid and not s.get("anotada"):
+                r["liga"] = self.st.liga(p.pid, r["score"], meta["dif"], r["ok"])
+            if not str(s["id"]).startswith("ej_"):
+                r["duelo"] = self.duelo(r, s)
             v = self.st.stats(p.pid)["voz"] if p.pid and self.st.profile(p.pid) else None
             r["voz"] = v or voz.analizar(r["hist"])
             r["consejos"] = voz.consejos(r, r["voz"], [(n[0], n[1], n[2]) for n in p.notes if n[2] is not None and not n[6]])
             ya = [x["title"] for x in self.st.stats(p.pid)["canciones"]] if p.pid else []
             r["temas"] = catalogo.para(r["voz"]["voces"], ya + [s["title"]], 4, int(time.time() // 86400) + len(ya)) if r["voz"] else []
             res.append(r)
+        s["anotada"] = True
         self.recpath = None
-        self.cast(dict(ev="result", res=res, song={k: s[k] for k in ("id", "title", "artist", "thumb", "src", "auto")}, nivel=c["level"],
+        self.cast(dict(ev="result", res=res, song={k: s[k] for k in ("id", "title", "artist", "thumb", "src", "auto")}, nivel=s["nivel"],
                        rank=self.st.ranking(s["id"])[:6], graba=bool(c["record"]), settings=self.pub()))
         if c["record"]:                              # los puntos no esperan a que se arme la grabación
             asyncio.ensure_future(self.grabacion(s))
+
+    def abandona(self):
+        """Dejar una competitiva ya empezada cuenta como perdida: si no, alcanzaría con salir cuando viene mal."""
+        s = self.song
+        if self.game and s and s.get("competi") and not s.get("anotada") and self.pos > max(25, .3 * s.get("fin", 0)):
+            s["anotada"] = True
+            for p in self.game.p:
+                if p.pid:
+                    self.st.liga(p.pid, 0, .5, deja=True)
+            self.cast(dict(ev="toast", bad=True, msg="Dejaste una competitiva por la mitad: −20 puntos de rango"))
+            self.cast(dict(ev="settings", s=self.pub()))
 
     async def grabacion(self, s):
         path = None
@@ -684,7 +803,7 @@ class App:
 
     # ---- mensajes de la interfaz -------------------------------------------
     def pub(self):
-        s = dict(self.st.s)
+        s = {k: v for k, v in self.st.s.items() if k != "parlante"}
         s["usdb_pw"] = bool(s["usdb_pw"])
         s["yt"] = cuenta.activa()
         s["yt_exige"] = cuenta.exige()
@@ -692,6 +811,7 @@ class App:
         s["defaults"] = engine.DEFAULTS
         s["movil"] = MOVIL
         s["niveles"] = NIVELES
+        s["festejo"] = {k: v and int(os.path.getmtime(v)) for k, v in self.festejo().items()}
         s["generos"] = {k: dict(icon=a, name=b, n=sum(k in t["g"] for t in catalogo.TEMAS)) for k, (a, b) in catalogo.GENEROS.items()}
         s["version"] = VERSION
         s["actualiza"] = MOVIL or EMPAQUETADO
@@ -703,6 +823,8 @@ class App:
     async def on_ws(self, m):
         c = m.get("c")
         s = self.st.s
+        if c in ("start", "cancel"):
+            self.abandona()
         if c == "start":
             if self.job and not self.job.done():
                 self.job.cancel()
@@ -732,6 +854,9 @@ class App:
         elif c == "pause":
             self.eng("pause")
         elif c == "restart":
+            self.abandona()
+            for x in ("anotada", "competi"):
+                self.song and self.song.pop(x, None)
             if m.get("quieto"):                         # primero la cuenta regresiva: la música la larga la pantalla
                 self.eng("pause")
             self.eng("seek", t=0)
@@ -770,7 +895,7 @@ class App:
         elif c == "set":
             old = json.dumps([s["out"], s["mics"], s["margin"], s["exclusive"]])
             for k, v in m["s"].items():
-                if k in s and k not in ("usdb_pw", "yt", "profiles", "carpetas"):
+                if k in s and k not in ("usdb_pw", "yt", "profiles", "carpetas", "parlante"):
                     s[k] = v
             self.st.save()
             if json.dumps([s["out"], s["mics"], s["margin"], s["exclusive"]]) != old:
@@ -795,6 +920,19 @@ class App:
         elif c == "carpeta":
             x = self.st.carpeta(m)
             self.cast(dict(ev="settings", s=self.pub(), carpeta=x and x["id"]))
+        elif c == "tuvoz":
+            self.escucho = None if m.get("no") or not self.st.profile(m.get("p")) else dict(p=m["p"], mic=1 if s["players"][1] == m["p"] and s["mics"][1]["on"] else 0, m=Modelo(), piso=0.0, t=time.time(), u=0)
+        elif c == "tuvozx" and self.st.profile(m.get("p")):
+            self.st.profile(m["p"]).pop("timbre", None)
+            self.st.save()
+            self.cast(dict(ev="settings", s=self.pub()))
+        elif c == "oir":
+            self.eng("oir", on=bool(m["on"]))
+        elif c == "abre":                                 # páginas de acordes, siempre por el buscador
+            if str(m.get("u", "")).startswith("https://www.google.com/search?q=site%3A"):
+                webbrowser.open(m["u"])
+        elif c in ("pega", "pegax") and self.song:
+            await self.pega(m)
         elif c == "yt":
             asyncio.ensure_future(self.iniciar_sesion())
         elif c == "ytx":
@@ -814,6 +952,15 @@ class App:
             await asyncio.to_thread(os.remove if MOVIL else papelera, os.path.join(REC, m["f"]))
         elif c == "recsh" and m["f"] in os.listdir(REC):
             movil.compartir(os.path.join(REC, m["f"]))
+        elif c == "mundial":
+            p = self.st.profile(m.get("p"))
+            x = next((x for x in self.st.ranking(str(m.get("id"))) if p and x["profile"] == p["id"] and x["v"] > 1), None)
+            if x:
+                webbrowser.open(mundo.enlace(x, p["name"], (p.get("liga") or {}).get("p", 0)))
+        elif c == "festdir" and not MOVIL:
+            d = os.path.join(DATA, "festejo")
+            os.makedirs(d, exist_ok=True)
+            os.startfile(d)
         elif c == "recdir" and not MOVIL:
             os.startfile(REC)
         elif c == "nueva" and self.nueva:
@@ -1005,6 +1152,86 @@ class App:
             raise web.HTTPNotFound()
         return web.FileResponse(os.path.join(REC, r.query["f"]))
 
+    async def r_tapa(self, r):
+        """Tapa del disco de un tema del catálogo. Se busca una vez y queda anotada."""
+        q = f"{r.query.get('a', '')} {r.query.get('t', '')}".strip()[:120]
+        f = os.path.join(DATA, "tapas.json")
+        if not hasattr(self, "tapas"):
+            try:
+                self.tapas = json.load(open(f, encoding="utf8"))
+            except (OSError, ValueError):
+                self.tapas = {}
+            self.tapas_de = asyncio.Semaphore(3)
+        if q and q not in self.tapas:
+            async with self.tapas_de:
+                try:
+                    l = await asyncio.to_thread(yt.albumes, q)
+                    self.tapas[q] = dict(id=l[0]["id"], thumb=l[0]["thumb"], dur=l[0]["dur"], album=l[0]["album"]) if l else {}
+                    with open(f, "w", encoding="utf8") as h:
+                        json.dump(self.tapas, h, ensure_ascii=False)
+                except Exception:
+                    return web.json_response({})
+        return web.json_response(self.tapas.get(q, {}))
+
+    # ---- acordes ------------------------------------------------------------
+    def pegados(self, d=None):
+        """Versiones de acordes que pegó la persona: quedan en su compu."""
+        f = os.path.join(DATA, "acordes.json")
+        if d is not None:
+            with open(f, "w", encoding="utf8") as h:
+                json.dump(d, h, ensure_ascii=False)
+            return d
+        try:
+            return json.load(open(f, encoding="utf8"))
+        except (OSError, ValueError):
+            return {}
+
+    async def pega(self, m):
+        s, d, x = self.song, self.pegados(), None
+        l = d.setdefault(s["id"], [])
+        if m["c"] == "pegax":
+            l[:] = [v for v in l if v["id"] != m["id"]]
+        else:
+            x = await asyncio.to_thread(acordes.pegados, str(m.get("txt", ""))[:30000], cancion.shift(s["lines"], s["ms"] / 1000))
+            if not x:
+                return self.cast(dict(ev="toast", bad=True, msg="No pude calzar esos acordes con la letra. Copiá la letra con los acordes arriba de cada verso."))
+            l.insert(0, dict(id=f"v{int(time.time() * 1000)}", n=" ".join(str(m.get("n") or "").split())[:28] or f"Mi versión {len(l) + 1}", acordes=x["acordes"]))
+        self.pegados(d)
+        self.cast(dict(ev="acordes", id=s["id"], pegados=l, elige=l[0]["id"] if x else None, versos=x and x["versos"]))
+
+    async def r_acordes(self, r):
+        s = self.song
+        if not s:
+            raise web.HTTPNotFound()
+        if "acor" not in s:
+            f = os.path.join(os.path.dirname(s["a48"]), f"acordes{acordes.VER}.json")
+            if os.path.exists(f):
+                s["acor"] = json.load(open(f, encoding="utf8"))
+            else:
+                s["acor"] = await self.loop.run_in_executor(self.pool, acordes.detectar, s["a48"])
+                with open(f, "w", encoding="utf8") as h:
+                    json.dump(s["acor"], h)
+        return web.json_response(dict(s["acor"], pegados=self.pegados().get(s["id"], [])))
+
+    def festejo(self):
+        """El gif y el sonido que la persona haya puesto en datos/festejo para sus logros."""
+        fs = sorted(glob.glob(os.path.join(glob.escape(os.path.join(DATA, "festejo")), "*")))
+        b = lambda *x: next((f for f in fs if f.lower().endswith(x) and os.path.getsize(f) < 40e6), None)
+        return dict(gif=b(".gif", ".webp", ".png", ".jpg", ".jpeg"), son=b(".mp3", ".ogg", ".wav", ".m4a"))
+
+    async def r_festejo(self, r):
+        f = self.festejo().get(r.query.get("f"))
+        if not f:
+            raise web.HTTPNotFound()
+        return web.FileResponse(f)
+
+    async def r_mundo(self, r):
+        return web.json_response(await mundo.tabla(self.http))
+
+    async def r_torre(self, r):
+        p = self.st.profile(r.query.get("p")) or {}
+        return web.json_response(rivales.torre(p.get("torre", [])))
+
     async def r_rank(self, r):
         return web.json_response(self.st.ranking())
 
@@ -1055,7 +1282,7 @@ class App:
         self.http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20))
         a = web.Application(middlewares=[self.guard])
         a.add_routes([web.get("/", self.r_index), web.get("/ws", self.r_ws), web.get("/api/search", self.r_search),
-                      web.get("/api/resolve", self.r_resolve), web.get("/api/suggest", self.r_suggest), web.get("/api/rank", self.r_rank),
+                      web.get("/api/resolve", self.r_resolve), web.get("/api/suggest", self.r_suggest), web.get("/api/tapa", self.r_tapa), web.get("/api/acordes", self.r_acordes), web.get("/api/mundo", self.r_mundo), web.get("/api/festejo", self.r_festejo), web.get("/api/rank", self.r_rank), web.get("/api/torre", self.r_torre),
                       web.get("/api/recs", self.r_recs), web.get("/api/rec", self.r_recf),
                       web.get("/api/stats", self.r_stats), web.get("/api/temas", self.r_temas), web.get("/api/ejercicios", self.r_ejer), web.get("/api/ayuda", self.r_ayuda), web.get("/video/{id}", self.r_video), web.get("/cover/{id}", self.r_cover),
                       web.get("/grabacion", self.r_rec), web.static("/web", os.path.join(HERE, "web"))])

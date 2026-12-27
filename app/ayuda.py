@@ -22,7 +22,7 @@ FICHAS = [
  ("parlante cuela cantante filtra eco suma sola voz original", "Si cantás con parlantes, elegí «Parlantes» abajo y calibrá: la app resta lo que suena y comprueba que la voz del cantante no sume puntos. Si te avisa que se cuela, bajá el volumen o alejá el micrófono del parlante.", [("Calibrar ahora", "calibrar"), ("Sonido y eco", "aj:son")]),
  ("nota color verde naranja rojo grafico pentagrama significa barra leer dibujo", "Cada figura del pentagrama es una sílaba, con el nombre de la nota que hay que cantar. Más arriba es más agudo.\n🟢 Verde: llegaste.\n🟠 Naranja: estuviste cerca.\n🔴 Rojo: quedaste lejos. La flecha te dice si tenés que subir o bajar.\n⭐ Dorada: vale doble.\nCon rayitas: la app no está segura de esa nota y casi no la cuenta.", []),
  ("punto calcula suma cuenta gana perfecto calcular", "Cada nota vale según cuán cerca estuviste: clavada suma todo, cerca suma una parte y lejos nada. La octava es libre: podés cantar más grave o más agudo. Las doradas valen doble y los versos completos dan hasta 1.000 puntos extra. El máximo es 10.000.", [("Cambiar la dificultad", "aj:jue")]),
- ("dificultad facil dificil experto aprobar pasar principiante calentar motor", "Hay cinco niveles y cada uno pide más exactitud: " + "; ".join(f"{n['icono']} {n['nombre']} se aprueba con {n['pasa']:,}".replace(",", ".") for n in NIVELES.values()) + ".", [("Elegir nivel", "aj:jue"), ("Ejercicios para calentar", "calentar")]),
+ ("dificultad facil dificil experto aprobar pasar principiante calentar motor", "Hay cinco niveles y cada uno pide más exactitud: " + "; ".join(f"{n['icono']} {n['nombre']} arranca en {n['pasa']:,}".replace(",", ".") for n in NIVELES.values()) + ". La meta para aprobar es tuya: se ajusta con tus últimas canciones y con lo difícil que es el tema.", [("Elegir nivel", "aj:jue"), ("Ejercicios para calentar", "calentar")]),
  ("ejercicio calentar precalentar practicar entrenar escala mejorar voz", "En «Calentar motores» hay ejercicios cortos con piano, acomodados a tu voz. Con 2 minutos antes de cantar ya se nota.", [("Ver los ejercicios", "calentar")]),
  ("saltar parte instrumental musica solo intro larga rapido terminar final", "Cuando hay una parte sin letra aparece el botón «Saltar»: tocalo o apretá la tecla S. En Ajustes > Juego podés hacer que salte sola. El puntaje aparece apenas termina la letra y la música sigue de fondo.", [("Ajustes de juego", "aj:jue")]),
  ("varios personas dueto dueto mismo compartir turno pareja familia grupo juntos", "Pueden cantar varios con un solo micrófono: tocá «Turnos» abajo, elegí quiénes juegan y la app reparte la letra, con un color para cada uno. Cada persona se lleva sus puntos. Con dos micrófonos también hay duelo y dueto.", [("Armar los turnos", "turnos"), ("Ver duetos", "carpeta:duetos")]),
@@ -107,7 +107,7 @@ def responder(q, st, pid, song=None):
     if pon or re.search(r"^(nivel|modo|dificultad)\b", t):
         for k, n in NIVELES.items():
             if re.search(rf"\b{k}|{norm(n['nombre'])}\b", t):
-                return R(f"Listo: nivel {n['icono']} {n['nombre']}. Se aprueba con {_n(n['pasa'])} puntos.", set=dict(level=k))
+                return R(f"Listo: nivel {n['icono']} {n['nombre']}. La meta se ajusta a vos y a cada tema.", set=dict(level=k))
     if pon or saca:
         for rx, k, nom in LLAVES:
             if re.search(rx, t):

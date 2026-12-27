@@ -29,7 +29,7 @@ def ensure_env():
 
 def aviso(texto, tipo=0x10):
     import ctypes
-    return ctypes.windll.user32.MessageBoxW(None, texto, "Canto de Hadas", tipo | 0x40000)
+    return ctypes.windll.user32.MessageBoxW(None, texto, "FXstars", tipo | 0x40000)
 
 
 def webview2():
@@ -101,7 +101,7 @@ def main():
             import ctypes
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("fstars.karaoke")
         os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = "--autoplay-policy=no-user-gesture-required"      # la música de entrada suena sin esperar un clic
-        win = webview.create_window("Canto de Hadas", url, js_api=Api(), width=1360, height=820, min_size=(960, 640), background_color="#f4ecd8")
+        win = webview.create_window("FXstars", url, js_api=Api(), width=1360, height=820, min_size=(960, 640), background_color="#f4ecd8")
 
         def entrar(pagina):
             """Página de Google en su propia ventana. Devuelve las cookies de YouTube, o "" si la cerraron."""

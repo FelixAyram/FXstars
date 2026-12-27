@@ -69,7 +69,7 @@ const MUS = (() => {
     letra() { golpe(ya(), 520 + RND() * 160, .05) }
   };
   const bt = (k, x) => { if (!S || !(S.botones > 0) || cal || performance.now() < calla || view === "sing" && on) return; init(); if (C.state !== "running" && !MUS.toco) return; bot.gain.value = S.botones * 1.5; if ($("#afinar").classList.contains("on")) INS.hasta = Math.max(INS.hasta, performance.now() + 900); B_[k](x) };
-  return { init, bt, V, escribe, toco: false, tono: 0, get C() { return C }, get bot() { return bot }, get nivel() { return nivel }, estado: () => ({ ctx: C && C.state, nivel, cola: cola.length, paso }), silencio(ms) { calla = performance.now() + ms; late() }, calibra() { cal = 1; late() }, INTRO: v => { init(); bot.gain.value = v * 1.8 },
+  return { init, bt, V, escribe, calla: ms => { calla = performance.now() + ms }, toco: false, tono: 0, get C() { return C }, get bot() { return bot }, get nivel() { return nivel }, estado: () => ({ ctx: C && C.state, nivel, cola: cola.length, paso }), silencio(ms) { calla = performance.now() + ms; late() }, calibra() { cal = 1; late() }, INTRO: v => { init(); bot.gain.value = v * 1.8 },
     /* deja calculadas las cuerdas de a una, sin trabar la pantalla */
     async prepara(l) { init(); for (const [k, m] of l) { buf(k, m); await new Promise(r => setTimeout(r, 0)) } } };
 })();
@@ -95,7 +95,7 @@ const MUS = (() => {
 /* ---------- animación de entrada ---------- */
 const intro = (() => {
   const el = $("#intro"); if (!el) return () => { }; if (document.body.classList.contains("sinintro")) { el.remove(); return () => { } }
-  const NOM = "Canto de Hadas", MEL = [62, 65, 69, 74, 72, 74, 77, 76, 74, 77, 79, 81]; let fin = 0;
+  const NOM = "FXstars", MEL = [62, 65, 69, 74, 72, 74, 77, 76, 74, 77, 79, 81]; let fin = 0;
   const arma = () => { let k = 0; el.innerHTML = `<div class="cie"><div class="luna"></div>${Array.from({ length: 26 }, (_, i) => `<b style="left:${(i * 61 + 9) % 100}%;top:${(i * 37 + 5) % 78}%;animation-delay:${-(i * .37) % 3}s"></b>`).join("")}</div><div class="vue">${HADA()}</div><div class="cen"><div class="hal"></div><div class="lg">${LOGO}</div><h1>${[...NOM].map(c => c === " " ? "<i>&nbsp;</i>" : `<span style="--d:${(2.35 + k++ * .15).toFixed(2)}s">${c}</span>`).join("")}</h1><p>una voz, un bosque, una canción</p></div>${Array.from({ length: 30 }, (_, i) => `<u class="pe" style="left:${(i * 43 + 3) % 104 - 4}%;--z:${(.6 + i * 17 % 10 / 9).toFixed(2)};animation-duration:${(4.2 + i * 13 % 7 * .5).toFixed(1)}s;animation-delay:${(-(i * 29 % 40) / 10).toFixed(1)}s"></u>`).join("")}<small>Tocá para entrar</small>` };
   const cierra = () => { if (fin) return; fin = 1; el.classList.add("listo"); requestAnimationFrame(() => requestAnimationFrame(() => { el.classList.add("chau"); setTimeout(() => el.remove(), 950) })) };
   const suena = () => {
