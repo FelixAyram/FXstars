@@ -76,3 +76,67 @@ class Huella:
         """> 0 si se parece más a la persona que al parlante (suavizado, unas 9 mediciones)."""
         self.l += .2 * (max(-25.0, min(25.0, self.voz.ver(x) - self.par.ver(x))) - self.l)
         return self.l
+
+
+PASOS = np.arange(-60, 61, 2)                # corrimientos que se prueban, de a 20 ms: hasta 1,2 s para cada lado
+CERCA, LEJOS = abs(PASOS) <= 6, abs(PASOS) >= 16
+
+
+def silabas_disco(orig, inst):
+    """Cómo suena la voz del disco cada 20 ms (6 números de timbre, sin la media) y dónde hay voz. orig, inst: (n,2) a 48 kHz."""
+    nf, w, out = len(orig) // 960, np.hanning(3 * N), []
+    for a in range(0, nf, 500):
+        b = min(nf, a + 500)
+        i0, i1 = max(0, a * 960 - 1536), min(len(orig), b * 960 + 1536)
+        v = (np.asarray(orig[i0:i1], np.float32) - np.asarray(inst[i0:i1], np.float32)).mean(1)
+        v = np.pad(v, (max(0, 1536 - a * 960), 4000))
+        v = np.lib.stride_tricks.sliding_window_view(v, 3 * N)[::960][:b - a]
+        out.append(np.log((np.abs(np.fft.rfft(v * w, axis=1)[:, :N // 2 + 1]) ** 2) @ BANCO.T + 1e-9))
+    e = np.concatenate(out)
+    n = np.log(np.exp(e).sum(1))
+    on = n > np.percentile(n, 99.5) - 8
+    c = (e @ COS.T)[:, :6]
+    if on.sum() > 50:
+        c = (c - c[on].mean(0)) / (c[on].std(0) + 1e-6)
+    return c.astype(np.float32), on.astype(np.float32)
+
+
+class Silabas:
+    """Rap: ¿dice la misma letra que el disco, a tiempo? No reconoce palabras: compara la forma del sonido, y exige que se parezca
+    más en su momento que corrida. Un verso solo no alcanza para saberlo; con varios sí."""
+    MIN = 5                                  # versos antes de opinar
+
+    def __init__(self, disco):
+        self.B, self.wb = disco
+        self.A, self.k = np.zeros((len(self.B), 6)), np.zeros(len(self.B))
+        self.c, self.p, self.n = np.zeros(len(PASOS)), 0.0, 0
+
+    def suma(self, t, x):
+        i = int(t / .02 + .5)
+        if 0 <= i < len(self.k):
+            self.A[i] += np.asarray(x[:6])
+            self.k[i] += 1
+
+    def verso(self, a, b):
+        """Terminó un verso: devuelve el parecido acumulado, o None si todavía no se puede saber."""
+        i = np.arange(max(0, int(a / .02)), min(int(b / .02), len(self.k) - 1))
+        on = self.k > 0
+        if len(i) < 40 or on[i].mean() < .3 or on.sum() < 100:
+            return self.valor()
+        q = self.A[on] / self.k[on][:, None]
+        m, d = q.mean(0), q.std(0) + 1e-6
+        S = []
+        for k in PASOS:
+            j = np.clip(i + k, 0, len(self.k) - 1)
+            w = on[j] * self.wb[i]
+            x, y = (self.A[j] / np.maximum(1, self.k[j])[:, None] - m) / d, self.B[i]
+            S.append((w * (x * y).sum(1)).sum() / (np.sqrt((w * (x * x).sum(1)).sum() * (w * (y * y).sum(1)).sum()) + 1e-6))
+        r = np.sqrt(len(i)) / 9
+        self.c, self.p, self.n = .9 * self.c + r * np.array(S), .9 * self.p + 1, self.n + 1
+        return self.valor()
+
+    def valor(self):
+        if self.n < self.MIN:
+            return None
+        c = self.c / self.p
+        return float(c[CERCA].max() - c[LEJOS].mean())

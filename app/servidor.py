@@ -22,12 +22,18 @@ from . import acordes, rivales, ayuda, mundo, calibrar, cancion, catalogo, cuent
 from . import youtube as yt
 from . import EMPAQUETADO, HERE, MOVIL, VERSION, movil
 from .datos import COLORS, NIVELES, PUNTAJE, Store, seal, unseal
-from .huella import Huella, Modelo
+from .huella import Huella, Modelo, silabas_disco
 from .juego import Game, dificultad
 
 DATA = os.path.join(HERE, "datos")
 CACHE = os.path.join(DATA, "cache")
-MALOS = re.compile(r"karaoke|instrumental|cover|reaction|reacci[oó]n|8d|slowed|nightcore|tutorial", re.I)
+MALOS = re.compile(r"karaoke|instrumental|\bcover|\breact|reacci[oó]n|reaccion|\b8d\b|slowed|sped up|nightcore|tutorial|challenge|\breto\b|parod|animati[co]|\bbut\b.*\bonly\b|world record|mal animado|an[aá]lisis|explained|1 hour|1 hora|\bloop\b", re.I)
+
+
+def orden(i, v, q):
+    """Puesto en la búsqueda: baja lo que no es la canción (reacciones, retos, parodias) y lo que apenas se parece a lo pedido."""
+    n = i + (0 if not MALOS.search(v["title"]) or MALOS.search(q) else 12)
+    return n + (30 if textos.cubre(q, f"{v['title']} {v.get('artist') or ''} {v['channel']}") < .6 else 0)
 REC = os.path.join(HERE, "grabaciones")
 SPEAKER = dict(aec=1, monitor=0, antifb=1)
 HEAD = dict(aec=1, aec_supp=.35)   # también en auriculares: suelen filtrar música al micrófono
@@ -120,6 +126,33 @@ class App:
         elif time.time() - e["u"] > .2:
             e["u"] = time.time()
             self.cast(dict(ev="tuvoz", a=round(n / 500, 2)))
+
+    def silabas(self, s):
+        """Rap: prepara cómo suena la letra en el disco, para saber si se la dice bien y a tiempo."""
+        if MOVIL or not any(p.rapea for p in self.game.p):
+            return
+        if "disco" in s:
+            for p in self.game.p:
+                p.disco = s["disco"]
+            return
+        s["disco"] = None
+
+        async def prepara():
+            try:
+                while s.get("ktask") is None and not os.path.exists(s["ins"] + ".ok"):
+                    await asyncio.sleep(.5)
+                    if self.song is not s:
+                        return
+                if s.get("ktask"):
+                    await s["ktask"]
+                f = lambda: silabas_disco(*(np.memmap(s[k], np.float32, "r").reshape(-1, 2) for k in ("a48", "ins")))
+                s["disco"] = await self.loop.run_in_executor(self.pool, f)
+                if self.song is s:
+                    for p in self.game.p:
+                        p.disco = s["disco"]
+            except Exception:                    # sin esto el rap puntúa como siempre
+                traceback.print_exc()
+        asyncio.ensure_future(prepara())
 
     def huellas(self, guarda=False):
         """Pone en la partida el timbre de quien canta y el del parlante, o guarda lo que se aprendió cantando."""
@@ -704,6 +737,7 @@ class App:
         s["nivel"] = "normal" if s["competi"] else c["level"]
         self.game = Game(lines, jug, s["nivel"], s["auto"], [self.voice(i)["gate_db"] for i in (0, 1)], c["bleed"], [max(-3, x) for x in c["margen"]] if c["mode"] == "parlantes" else (-9, -9))
         self.huellas()
+        self.silabas(s)
         s["rival"] = self.rival(s)
         s["metas"] = []
         for p in self.game.p:                        # la meta es de cada persona y de este tema
@@ -1199,7 +1233,7 @@ class App:
             v["artist"], v["song"] = self.vistos[v["id"]] = (v["artist"], v["song"]) if v.get("album") is not None else textos.split_artist(v["title"], v["channel"])
             f = self.ix.find(v["artist"], v["song"], v["id"], 1, .8)
             v["chart"] = bool(f)
-            v["o"] = i + (0 if not MALOS.search(v["title"]) or MALOS.search(q) else 8) - (2 if v["chart"] else 0)
+            v["o"] = orden(i, v, q) - (2 if v["chart"] else 0)
         if r.query.get("usdb") and self.ix.usdb_cookie:      # con la cuenta de USDB también se pregunta allá
             pares = {}
             for v in res:

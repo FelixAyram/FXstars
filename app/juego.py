@@ -5,6 +5,9 @@ La octava es libre (cantá una más abajo si el tema te queda alto), pero el dib
 estás abajo de la nota se ve abajo."""
 import numpy as np
 
+from .huella import Silabas
+
+RIT0, RIT1, PISO = .02, .06, .4     # rap: parecido con el disco de quien dice otra cosa y de quien lo dice bien, y cuánto vale decir otra cosa
 CLARA = .35                      # claridad mínima para creerle al detector
 # error (semitonos) que vale todo, error que ya no vale nada, parte de la nota que hay que cubrir, puntos para aprobar
 LEVELS = {
@@ -36,6 +39,11 @@ class Player:
         for n in self.notes:
             self.lt[n[4]] += (n[1] - n[0]) * n[3]
         self.nl = sum(1 for t in self.lt if t > 0) or 1
+        self.disco = None                                   # cómo suena la letra en el disco (solo para rap)
+        con = {n[4] for n in self.notes if n[2] is not None}
+        self.rapea = [i for i in range(len(self.lines)) if self.lt[i] and i not in con]
+        if len(self.rapea) < 8:                             # unos gritos sueltos no son un rap
+            self.rapea = []
         self.reset()
 
     def reset(self, t=0.0):
@@ -56,10 +64,13 @@ class Player:
         self.hist = {}                                      # semitono real de la voz -> [segundos, segundos afinados]
         self.desv = []                                      # desvíos con signo, para los consejos
         self.held = self.hm = 0.0
+        self.sil, self.rit = None, 1.0
+        self.kr = next((i for i, k in enumerate(self.rapea) if self.lines[k]["e"] > t), len(self.rapea))
+        self.ritmo = []
 
     def copiar(self, o):
         """Sigue con los puntos de otra partida (cambió la letra o el nivel en medio del tema)."""
-        for k in ("pts", "bonus", "combo", "best", "gold", "perfect", "nc", "nbest", "gr", "near", "voiced", "tot", "oct", "hist", "desv"):
+        for k in ("pts", "bonus", "combo", "best", "gold", "perfect", "nc", "nbest", "gr", "near", "voiced", "tot", "oct", "hist", "desv", "sil", "rit", "ritmo"):
             setattr(self, k, getattr(o, k))
 
     def score(self):
@@ -116,7 +127,7 @@ class Player:
         n[9] += dt
         v, show, err = 0.0, midi if sung else 0, None
         if n[2] is None:
-            v = 1.0 if active else 0.0
+            v = self.rit if active else 0.0
         elif sung:
             err, show = self._error(midi, n[2], dt)
             if abs(err) > self.a and self.k and t - n[0] < .1 and ns[self.k - 1][2] is not None and n[0] - ns[self.k - 1][1] < .08:
@@ -151,6 +162,24 @@ class Player:
                     self.gold += 1
         return show, v, err
 
+    def silaba(self, t, x):
+        """Guarda cómo suena la voz en este momento, para comparar los versos de rap con el disco."""
+        if self.disco is not None and self.rapea:
+            self.sil = self.sil or Silabas(self.disco)
+            self.sil.suma(t, x)
+
+    def compas(self, t):
+        """Versos de rap que ya se pueden comparar (hace falta oír un poco más allá del final). Ante la duda, vale todo."""
+        while self.kr < len(self.rapea) and self.lines[self.rapea[self.kr]]["e"] + 1.3 < t:
+            l = self.lines[self.rapea[self.kr]]
+            self.kr += 1
+            if self.sil:
+                q = self.sil.verso(l["s"], l["e"])
+                if q is not None:
+                    f = max(0.0, min(1.0, (q - RIT0) / (RIT1 - RIT0)))
+                    self.rit = PISO + (1 - PISO) * f
+                    self.ritmo.append(f)
+
     def notes_done(self, t):
         """Notas que terminaron: calificación (0 a 4), desvío con signo y racha."""
         ev = []
@@ -168,6 +197,7 @@ class Player:
 
     def lines_done(self, t):
         """Versos que terminaron desde la última vez, con su calificación."""
+        self.compas(t)
         ev = []
         while self.li < len(self.lines) and self.lines[self.li]["e"] + .12 < t:
             tt = self.lt[self.li]
@@ -196,7 +226,7 @@ class Player:
                     sesgo=round(float(np.median(d)) * 100) if len(d) > 40 else None,
                     temblor=round(float(np.percentile(d, 75) - np.percentile(d, 25)) * 50) if len(d) > 40 else None,
                     notas=self.gr, racha=self.nbest, hist={str(k): [round(x, 2) for x in v] for k, v in sorted(self.hist.items()) if v[0] > .15},
-                    pasa=self.pasa, ok=s >= self.pasa, stars=min(5, sum(s >= k for k in (1500, 3500, 5500, 7000, 8500))),
+                    ritmo=round(100 * float(np.mean(self.ritmo))) if len(self.ritmo) > 3 else None, pasa=self.pasa, ok=s >= self.pasa, stars=min(5, sum(s >= k for k in (1500, 3500, 5500, 7000, 8500))),
                     rank=next(n for k, n in RANGOS if s >= k))
 
 
@@ -216,6 +246,7 @@ def dificultad(notas):
 AYUDA = 4                             # cuánto se afloja el margen cuando el timbre es el de la persona
 TOPE = 4.5                              # más que esto taparía a quien canta bajito
 PASO, PASO_T = -4.0, -4.0               # medido con grabaciones reales y simuladas: sin y con el timbre aprendido
+SOLO = (12.0, 8.0)                      # rap con parlante: dB bajo lo más fuerte y dB sobre el eco para creer que suena la persona
 UMBRAL = 0.0                            # con la medida por armónicos: desde acá es la persona y no el parlante
 
 
@@ -230,6 +261,7 @@ class Game:
         self.cuela = [[], []]                # cuánto pasa del parlante, por encima de lo estimado, cuando nadie canta
         self.floor = [-60.0, -60.0]          # ruido de la habitación, medido en vivo
         self.t = 0.0
+        self.alto = [-120.0, -120.0]
         self.huella = [None, None]           # timbre de quien canta en cada micrófono (app/huella.py)
         self.junta = [[0.0, 0.0, 9], [0.0, 0.0, 9]]      # evidencia de esta nota: valor, altura, mediciones sin nota
 
@@ -294,6 +326,10 @@ class Game:
         for p in ps:
             if p not in q:
                 p.last = t
+        self.alto[i] = max(db, self.alto[i] - .12)          # lo más fuerte de hace un rato (baja 11 dB por segundo)
+        if act and len(f) > 6 and f[6] is not None and db > self.alto[i] - SOLO[0] and (f[5] <= -80 or db - f[5] > SOLO[1]):
+            for p in q:                                     # en los huecos entre sílabas se cuela el disco: ahí no se compara
+                p.silaba(t, f[6])
         r = [p.feed(t, midi, clar, db, act) for p in q]
         show, v, err = max(r, key=lambda x: x[1])
         return [i, round(t, 3), round(show, 2), round(v, 2), None if err is None else round(err, 1)]

@@ -72,6 +72,8 @@ def consejos(r, v, notas=()):
     """De a uno por problema, del más importante al menos. r: resultado de la canción; v: análisis de la voz."""
     c = []
     s, t = r.get("sesgo"), r.get("temblor")
+    if r["sang"] >= 60 and r.get("ritmo") is not None and r["ritmo"] < 50:
+        c.append(("🎤", "En el rap, lo que dijiste no coincidió con el disco: puede ser la letra o que ibas corrido. Practicalo con la voz original más alta."))
     if r["sang"] < 60:
         c.append(("🙊", f"Cantaste el {r['sang']} % de las notas. Animate a cantar todo, aunque salga feo: el que no canta no suma."))
     if s is not None and s <= -15:
