@@ -12,7 +12,7 @@ DT = HOP / SR
 TIPOS = [("", (0, 4, 7)), ("m", (0, 3, 7)), ("7", (0, 4, 7, 10)), ("m7", (0, 3, 7, 10)), ("maj7", (0, 4, 7, 11)), ("sus4", (0, 5, 7)), ("dim", (0, 3, 6))]
 CUESTA = [0, 0, .085, .07, .095, .10, .11]      # los raros tienen que ganar con ventaja
 CIF = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
-VER = 2
+VER = 3
 
 
 def _mono(path):
@@ -85,12 +85,14 @@ def golpes(x):
 
 
 def pulso(G):
-    """Tiempos de cada pulso (programación dinámica sobre los golpes) y pulsos por minuto."""
+    """Tiempos de cada pulso (programación dinámica sobre los golpes), pulsos por minuto,
+    en cuántas partes se divide cada pulso (2 o 3) y cuántos pulsos trae el compás (4 o 3)."""
     dt = .01
     g = np.maximum(0, G - np.convolve(G, np.ones(100) / 100, "same"))
     q = np.minimum(g / (g.std() + 1e-9), 4)
     q = np.convolve(q, np.hanning(9) / np.hanning(9).sum(), "same")
-    c = np.fft.irfft(np.abs(np.fft.rfft(q - q.mean(), 2 * len(q))) ** 2)[:int(1.6 / dt)]
+    c = np.fft.irfft(np.abs(np.fft.rfft(q - q.mean(), 2 * len(q))) ** 2)[:int(6 / dt)]
+    c0, c = c, c[:int(1.6 / dt)]
     lag = np.arange(1, len(c))
     pr = np.exp(-.5 * (np.log2(np.maximum(lag * dt, 1e-3) / .58) / .55) ** 2)
     c2 = c[1:] * pr
@@ -98,6 +100,16 @@ def pulso(G):
         if 2 * L < len(c):
             c2[j] += .5 * c[2 * L] * pr[j]
     P = int(lag[c2[int(.3 / dt):].argmax() + int(.3 / dt)])
+    # ¿de a dos, de a tres (12/8) o vals? Lo dice qué múltiplos del pulso se repiten
+    r = lambda k: float(c0[max(1, int(round(k * P)) - 2):int(round(k * P)) + 3].max() / (c0[0] + 1e-9)) if k * P < len(c0) - 3 else 0
+    sub, comp = 2, 4
+    if r(2 / 3) > r(1) + .08 and r(1 / 3) > r(.5) + .2:       # el pulso había caído cruzado
+        P, sub = P * 2 if P * 2 * dt < 1.7 else P, 3
+    elif r(3) > 1.3 * max(r(4), r(2)) and r(3) > .15:
+        if r(1.5) > r(1) * 1.05:
+            P, sub = int(round(P * 1.5)), 3
+        else:
+            comp = 3
     D, B = np.zeros(len(q)), np.full(len(q), -1)
     ds = np.arange(int(P * .75), int(P * 1.33) + 1)
     pen = -60 * np.log(ds / P) ** 2
@@ -115,7 +127,7 @@ def pulso(G):
     while i >= 0:
         bt.append(i * dt + 512 / SR + .008)
         i = B[i]
-    return np.array(bt[::-1]), 60 / (P * dt)
+    return np.array(bt[::-1]), 60 / (P * dt), sub, comp
 
 
 def _viterbi(S, cambio):
@@ -139,10 +151,10 @@ def detectar(path, tono=None):
     if len(x) < SR * 8:
         return dict(acordes=[], pulsos=[], bpm=0, uno=0, tono=[0, 0])
     C, Bj, G = espectro(x)
-    bt, bpm = pulso(golpes(x))
+    bt, bpm, sub, cm = pulso(golpes(x))
     if len(bt) < 8:
         bt = np.arange(.3, len(x) / SR, .5)
-        bpm = 120
+        bpm, sub, cm = 120, 2, 4
     # promedio de cada pulso, corrido un toque: el ataque todavía trae el acorde anterior
     cen = np.arange(len(C)) * DT + N / 2 / SR
     ed = np.concatenate([bt, [bt[-1] + 60 / bpm]])
@@ -179,19 +191,23 @@ def detectar(path, tono=None):
     S += np.array([.045 * (sum((k + a) % 12 in dentro for a in TIPOS[t][1]) / len(TIPOS[t][1]) - 1) for k, t in tab])
     n = len(S)
 
-    def camino(uno):
+    def camino(uno, cm):
         c = np.full(n, .13)
-        c[[i for i in range(n) if (i - uno) % 4 == 0]] = .055
-        c[[i for i in range(n) if (i - uno) % 4 == 2]] = .085
+        c[[i for i in range(n) if (i - uno) % cm == 0]] = .055
+        if cm == 4:
+            c[[i for i in range(n) if (i - uno) % 4 == 2]] = .085
+        if sub == 3:                                        # pulsos largos: el acorde puede cambiar en cualquiera
+            c = np.minimum(c, .085)
         return c
     # el uno del compás: donde más cambian los acordes
     p0 = _viterbi(S, np.full(n, .1))
-    ca = np.zeros(4)
-    for i in range(1, n):
-        if p0[i] != p0[i - 1]:
-            ca[i % 4] += 1
+    camb = [i for i in range(1, n) if p0[i] != p0[i - 1]]
+    cu = lambda m: np.bincount([i % m for i in camb], minlength=m).astype(float)
+    if sub == 2 and cm == 4 and len(camb) >= 8 and (cu(3).max() - cu(4).max()) / len(camb) > .2:
+        cm = 3                                              # vals: los acordes cambian cada tres
+    ca = cu(cm)
     uno = int(ca.argmax())
-    p = _viterbi(S, camino(uno))
+    p = _viterbi(S, camino(uno, cm))
     fz = np.percentile(E, 90) * .07
     out = []
     for i, k in enumerate(p):
@@ -202,7 +218,7 @@ def detectar(path, tono=None):
             out[-1][1] = float(ed[i + 1])
         else:
             out.append([float(ed[i]), float(ed[i + 1]), rz, TIPOS[t][0]])
-    return dict(acordes=[[round(a, 2), round(b, 2), c, d] for a, b, c, d in out], pulsos=[round(float(b), 3) for b in bt], bpm=round(float(bpm), 1), uno=uno, tono=[int(tn[0]), int(tn[1])])
+    return dict(acordes=[[round(a, 2), round(b, 2), c, d] for a, b, c, d in out], pulsos=[round(float(b), 3) for b in bt], bpm=round(float(bpm), 1), uno=uno, sub=sub, compas=cm, tono=[int(tn[0]), int(tn[1])])
 
 
 # ---- acordes pegados por la persona ------------------------------------
