@@ -164,6 +164,20 @@ def dudosas(lines, mel):
             n["q"] = 1
 
 
+def estabilidad(l, mel):
+    """Qué parte del verso se queda quieta en una nota: cantando rápido, alta; rapeando, baja, porque la voz resbala."""
+    r = w = 0.0
+    for n in l["notes"]:
+        a = int(n["s"] / DT)
+        b = max(a + 3, int(n["e"] / DT))
+        p, k = mel["pitch"][a:b], mel["voiced"][a:b] > .22
+        w += b - a
+        if k.sum() > 2:
+            q = p[k]
+            r += (b - a) * np.mean(np.abs(q - np.median(q)) < .6) * k.mean()
+    return r / w if w else 0.0
+
+
 def habladas(lines, mel, medida):
     """Versos de rap, hablados o gritados: ahí no hay una nota que afinar, así que cuentan solo el ritmo y la voz."""
     den, ver = [], []
@@ -172,7 +186,7 @@ def habladas(lines, mel, medida):
         den.append(len(ns) / max(.4, ns[-1]["e"] - ns[0]["s"]) if len(ns) >= 5 else 0.0)
         ver.append(ns)
     d = np.array([x for x in den if x])
-    rap = medida and len(d) > 12 and np.median(d) > 4.3
+    rap = medida and len(d) > 12 and np.median(d) > 4.3 and np.median([estabilidad(l, mel) for l, k in zip(lines, den) if k]) < .69
     out = []
     for l, k, ns in zip(lines, den, ver):
         h = False

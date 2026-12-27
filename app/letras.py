@@ -477,6 +477,11 @@ SOURCES = [boidu, lyricsplus, lrcred, qq, ytm, lrclib, unison, netease, kugou, y
 NOMBRE = [boidu, lyricsplus, lrcred, qq, lrclib, netease, kugou]      # las que buscan por nombre y no por video
 
 
+def con_tiempos(L):
+    """Algunas fuentes mandan el texto pelado con todos los tiempos en cero."""
+    return len({round(l["s"], 1) for l in L}) > .5 * len(L) and L[-1]["s"] - L[0]["s"] > 5
+
+
 def rank(c, dur):
     s = 100 if c["sync"] == "word" else 55
     s += {"boidu": 14, "unison": 12, "lrclib": 8, "netease": 6, "kugou": 4, "yt": 6, "lyricsplus": 13, "lrcred": 12, "qq": 7, "ytm": 13}[c["source"]]
@@ -553,7 +558,7 @@ async def search_all(s, q, timeout=7.0):
         if isinstance(r, Exception):
             continue
         for c in r[0]:
-            if not c.get("dur") or abs(c["dur"] - q["dur"]) > 12 or c["match"] < .8:
+            if not c.get("dur") or abs(c["dur"] - q["dur"]) > 12 or c["match"] < (.7 if abs(c["dur"] - q["dur"]) < 6 else .8):
                 continue                            # con otro nombre hay que estar más seguro de que es el mismo tema
             if raro and all(_latino(w[2]) for l in c["lines"] for w in l["words"]):
                 continue                            # título en otro alfabeto y letra toda en inglés: es otra versión
@@ -583,7 +588,7 @@ async def _search_all(s, q, timeout=7.0, cuales=None):
         elif t.exception():
             log[k] = f"error: {type(t.exception()).__name__}"
         else:
-            r = [c for c in t.result() if c["lines"]]
+            r = [c for c in t.result() if c["lines"] and con_tiempos(c["lines"])]
             log[k] = f"{len(r)} · {r[0]['sync']}" if r else "nada"
             out += r
     # primer renglón que ninguna otra fuente tiene, cuando el segundo sí coincide: es un crédito

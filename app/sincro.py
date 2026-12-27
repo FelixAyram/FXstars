@@ -509,6 +509,16 @@ def arbitra(L, otras, mel):
     return d
 
 
+def engancha(L, mel):
+    """Cuánto mejor cae esta letra sobre la voz que corrida al azar. Medido en 28 temas: 0,16 o más si es la de esta grabación,
+    y cerca de 0 si el video es otra edición del tema."""
+    O, V = senales(mel)
+    t = [w[0] for l in L for w in l["words"]]
+    if len(t) < 40:
+        return 1.0
+    return _calce(t, 0, O, V) - float(np.mean([_calce(t, s * k, O, V) for k in np.arange(3, 9, .37) for s in (-1, 1)]))
+
+
 def acomoda(L, mel, guia=None, salto=1.6, deriva=.12, letra=.5, lim=12.0):
     """Corrimiento de cada verso de una partitura para que sus notas caigan donde se cantan de verdad. Busca el camino que más
     coincide con la melodía medida: quedarse igual es gratis, irse corriendo de a poco cuesta apenas y pegar un salto cuesta

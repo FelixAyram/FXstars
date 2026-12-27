@@ -451,6 +451,9 @@ class App:
         await asyncio.wait_for(w, 90)            # la primera vez después de actualizar el motor se está preparando
         self.apply_voice()
         self.cast(self.song_msg())
+        pk = next((c for c in song["lyrics"] if c["id"] == song.get("sel")), None)
+        if pk and pk["id"] != "propia" and sincro.engancha(self.ubicada(song, pk)[0], mel) < .08:
+            self.cast(dict(ev="toast", bad=True, msg="Esta letra no engancha bien con el video: parece otra edición del tema. Probá con otro video o marcá la letra a mano, en Controles."))
         print(f"listo en {time.time() - t0:.1f}s: {artist} - {title} | {song['src']} | letras {log}", flush=True)
         self.prune(sid)
         del vtask
