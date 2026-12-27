@@ -18,7 +18,7 @@ import numpy as np
 from aiohttp import WSMsgType, web
 
 from . import actualizar, analysis as an
-from . import acordes, rivales, ayuda, mundo, calibrar, cancion, catalogo, cuenta, ejercicios, engine, letras, sincro, textos, ultrastar, voz
+from . import acordes, rivales, ayuda, mundo, calibrar, cancion, catalogo, cuenta, ejercicios, engine, letras, partes, sincro, textos, ultrastar, voz
 from . import youtube as yt
 from . import EMPAQUETADO, HERE, MOVIL, VERSION, movil
 from .datos import COLORS, NIVELES, PUNTAJE, Store, seal, unseal
@@ -286,11 +286,14 @@ class App:
             v = self.voice(i)
             if self.song and v["tune_mode"] == 0 and self.song.get("nopitch"):
                 v["tune_mode"], v["tune_key"], v["tune_scale"] = 1, *self.song["key"]
-            if self.song and self.st.s["modo"] == "tocar":      # la limpieza de voz se come las cuerdas
+            if self.st.s["modo"] == "tocar" if self.song else getattr(self, "oyendo", False):      # la limpieza de voz se come las cuerdas
                 v["denoise"] = 0.0
+                if self.st.s["mode"] != "parlantes":
+                    v["aec"] = 0
             self.eng("voice", m=i, p=v)
             if self.game:
                 self.game.gate[i] = v["gate_db"]
+        self.eng("oir", on=getattr(self, "oyendo", False), directo=self.st.s["mode"] != "parlantes")
 
     # ---- preparación de canciones ----------------------------------------
     async def get_info(self, vid):
@@ -713,6 +716,8 @@ class App:
         if s["lines"]:
             s["lines"] = cancion.habladas(s["lines"], s["mel"], s["auto"])
         s["nopitch"] = not any(n.get("p") is not None for l in s["lines"] for n in l["notes"])
+        s["lines"] = partes.dividir(s["lines"], s.get("lyrics") or ())
+        cancion.curvas(s["lines"], s["mel"])
         s["av"] = 0 if str(s["id"]).startswith("ej_") or s["sel"] == "propia" else round(sincro.adelanto(s["lines"], s.get("eses")), 3)
         self.build()
 
@@ -1077,7 +1082,11 @@ class App:
             self.st.save()
             self.cast(dict(ev="settings", s=self.pub()))
         elif c == "oir":
-            self.eng("oir", on=bool(m["on"]))
+            self.oyendo = bool(m["on"])
+            self.apply_voice()
+        elif c == "tocado":
+            self.st.tocado(m)
+            self.cast(dict(ev="settings", s=self.pub()))
         elif c == "abre":                                 # páginas de acordes, siempre por el buscador
             if str(m.get("u", "")).startswith("https://www.google.com/search?q=site%3A"):
                 webbrowser.open(m["u"])

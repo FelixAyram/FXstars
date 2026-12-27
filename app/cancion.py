@@ -29,7 +29,7 @@ def from_lyrics(lines, mel, off=0.0):
         if notes:
             for i in range(1, len(notes)):
                 notes[i - 1]["e"] = min(notes[i - 1]["e"], max(notes[i]["s"], notes[i - 1]["s"] + .05))
-            out.append(dict(s=notes[0]["s"], e=notes[-1]["e"], who=ln["who"], notes=notes))
+            out.append(dict(s=notes[0]["s"], e=notes[-1]["e"], who=ln["who"], notes=notes, **({"sec": ln["sec"]} if ln.get("sec") else {})))
     fold_octaves(out)
     afinar(out, mel)
     unir(out)
@@ -49,9 +49,27 @@ def sin_voz(lines, mel, verso=.35, cola=.5):
         return lines
     niv = np.array([np.average([med(n["s"], n["e"]) for n in l["notes"]], weights=[n["e"] - n["s"] for n in l["notes"]]) for l in lines])
     ref = float(np.median(niv))
-    out = []
-    for l, x in zip(lines, niv):
-        if x < verso * ref:
+    mudo = niv < verso * ref
+    out, i, fuera, bajo = [], 0, set(), set()
+    while i < len(lines):                                # un verso suelto entre versos cantados está cantado bajito o a coro: se queda
+        k = i
+        while k < len(lines) and mudo[k]:
+            k += 1
+        if k > i:
+            (fuera if not i or k == len(lines) or k - i > 2 else bajo).update(range(i, k))
+        i = max(k, i + 1)
+    for i, l in enumerate(lines):
+        if i in fuera:
+            continue
+        if i in bajo:                                    # se muestra la letra, sin pedir una nota que no se pudo medir
+            t = []
+            for n in l["notes"]:
+                if t and n["x"].strip() == "~":
+                    t[-1]["e"] = n["e"]
+                    t[-1]["x"] += " " if n["x"].endswith(" ") and not t[-1]["x"].endswith(" ") else ""
+                else:
+                    t.append(dict(n, p=None, t="r"))
+            out.append(dict(l, notes=t))
             continue
         r = []
         for n in l["notes"]:
@@ -162,6 +180,32 @@ def dudosas(lines, mel):
         x = np.array([mel["voiced"][a:b].mean(), (np.abs((p - n["p"] + 6) % 12 - 6) < .8).mean(), c[k] - otra, c[k], -sal, -p.std(), n["e"] - n["s"]])
         if 1 / (1 + np.exp(-(np.append((x - MEDIA) / DESVIO, 1) @ PESOS))) < .57:
             n["q"] = 1
+
+
+def curvas(lines, mel):
+    """La forma real de cada nota en la voz del disco: subidas, caídas y adornos que el escalón esconde.
+    Va en "cv": desvíos en semitonos cada 50 ms, solo en las notas que de verdad se mueven."""
+    P, V = mel["pitch"], mel["voiced"]
+    for l in lines:
+        for n in l["notes"]:
+            n.pop("cv", None)
+            a, b = max(0, int(round(n["s"] / DT))), min(len(P), int(round(n["e"] / DT)))
+            if n.get("p") is None or b - a < 10:
+                continue
+            ok = V[a:b] > .22
+            if ok.mean() < .6:
+                continue
+            i = np.flatnonzero(ok)
+            d = np.interp(np.arange(b - a), i, (P[a:b][i] - n["p"] + 6) % 12 - 6)
+            d = np.median(np.lib.stride_tricks.sliding_window_view(np.pad(d, 3, mode="edge"), 7), axis=1)      # sin vibrato ni saltos sueltos
+            d = np.convolve(np.pad(d, 3, mode="edge"), np.ones(7) / 7, "valid")
+            if np.percentile(np.abs(d), 95) > 3.5:         # eso no es un adorno: la medición siguió a otra cosa
+                continue
+            lejos = np.abs(d) > .7
+            if lejos.sum() * DT < .09 or (np.abs(d) < .7).mean() < .3:
+                continue
+            m = max(3, int(round((b - a) * DT / .05)) + 1)
+            n["cv"] = np.interp(np.linspace(0, len(d) - 1, m), np.arange(len(d)), d).round(1).tolist()
 
 
 def estabilidad(l, mel):

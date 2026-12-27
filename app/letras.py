@@ -4,6 +4,7 @@ Formato común: {source, sync: word|line, lines: [{s, e, who, words: [[ini, fin,
 who: 0 los dos, 1 jugador 1, 2 jugador 2."""
 import asyncio
 import base64
+import difflib
 import hashlib
 import html
 import json
@@ -11,6 +12,9 @@ import re
 import xml.etree.ElementTree as ET
 import zlib
 
+import numpy as np
+
+from .partes import _pal, _texto
 from .textos import _latino, clean_title, cubre, main_artist, norm, otros_nombres, similar, strip_feat
 
 UA = {"User-Agent": "Mozilla/5.0 karaoke-app/1.0"}
@@ -43,7 +47,7 @@ def _finish(lines):
                 w[1] = max(w[0] + 0.08, nx)
             if i + 1 < len(ws):
                 w[1] = min(w[1], max(w[0] + 0.05, nx))
-        out.append(dict(s=ws[0][0], e=max(ws[-1][1], ws[0][0] + .2), who=ln.get("who", 0), words=ws))
+        out.append(dict(s=ws[0][0], e=max(ws[-1][1], ws[0][0] + .2), who=ln.get("who", 0), words=ws, **({"sec": ln["sec"]} if ln.get("sec") else {})))
     out.sort(key=lambda l: l["s"])
     # primer renglón «tema - artista» que agregan NetEase y KuGou: no se canta
     if len(out) > 3 and out[0]["s"] < 3 and TITULO.match("".join(w[2] for w in out[0]["words"]).strip()):
@@ -113,7 +117,10 @@ def parse_ttml(x):
     att = lambda e, n: next((v for k, v in e.attrib.items() if k.rsplit("}", 1)[-1] == n), None)
     timing = att(root, "timing") or ""
     agents, lines, word = [], [], False
+    parte, nd = None, 0                                    # Apple separa la letra en partes: Verse, Chorus, Bridge…
     for p in root.iter():
+        if tag(p) == "div":
+            parte, nd = att(p, "songPart") or att(p, "song-part"), nd + 1
         if tag(p) != "p":
             continue
         ag = att(p, "agent") or "v1"
@@ -143,7 +150,7 @@ def parse_ttml(x):
         walk(p)
         if not ws:
             ws = spread(re.sub(r"\s+", " ", "".join(p.itertext())).strip(), s, e)
-        lines.append(dict(words=ws, e=e, ag=ag))
+        lines.append(dict(words=ws, e=e, ag=ag, sec=(nd, parte)))
     main = [a for a in agents if a != "v1000"]
     for l in lines:
         i = main.index(l["ag"]) if l["ag"] in main else -1
@@ -224,6 +231,25 @@ def _durok(a, d, tol=12):
     return not a or not d or abs(a - d) <= tol
 
 
+def parrafos(txt):
+    """Cómo separó la letra la persona que la cargó: [(nombre o None, texto)]."""
+    r = []
+    for p in re.split(r"\n\s*\n", (txt or "").replace("\r", "")):
+        nom, ls = None, []
+        for x in p.split("\n"):
+            m = re.fullmatch(r"\s*[\[(]?\s*(verse|chorus|hook|refrain|pre-?chorus|post-?chorus|bridge|intro|outro|estribillo|coro|estrofa|verso|puente)\b[^\])]{0,12}[\])]?:?\s*", x, re.I)
+            if m:
+                if ls:
+                    r.append((nom, "\n".join(ls)))
+                    ls = []
+                nom = {"estribillo": "chorus", "coro": "chorus", "estrofa": "verse", "verso": "verse", "puente": "bridge"}.get(m[1].lower(), m[1])
+            elif x.strip():
+                ls.append(x)
+        if ls:
+            r.append((nom, "\n".join(ls)))
+    return r
+
+
 async def lrclib(s, q):
     res = []
     tasks = [_get(s, "https://lrclib.net/api/search", params={"track_name": q["title"], "artist_name": q["artist"]}),
@@ -247,7 +273,7 @@ async def lrclib(s, q):
             except Exception:
                 pass
         if lines:
-            res.append(dict(source="lrclib", sync=sync, lines=lines, dur=it.get("duration"), match=m))
+            res.append(dict(source="lrclib", sync=sync, lines=lines, dur=it.get("duration"), match=m, partes=parrafos(it.get("plainLyrics"))))
     return res
 
 
@@ -358,7 +384,7 @@ async def _lyricsplus(s, q, src):
         return []
     if len({l.get("time") for l in d["lyrics"]}) < len(d["lyrics"]) * .6:      # texto sin tiempos
         return []
-    lines, who = [], []
+    lines, who, pts = [], [], md.get("songParts") or []
     autores = set(norm(" ".join(md.get("songWriters") or [])).split()) | set(norm(q["artist"]).split())
     for l in d["lyrics"]:
         if l["time"] < 8000 and set(norm(l["text"]).split()) <= autores:           # renglón de créditos
@@ -366,11 +392,12 @@ async def _lyricsplus(s, q, src):
         a, b = l["time"] / 1000, (l["time"] + l.get("duration", 0)) / 1000
         sy = [x for x in l.get("syllabus") or [] if not x.get("isBackground")]
         ws = [[x["time"] / 1000, (x["time"] + x["duration"]) / 1000, x["text"]] for x in sy] or spread(l["text"], a, b)
-        v = (l.get("element") or {}).get("singer") or "v1"
+        el = l.get("element") or {}
+        v = el.get("singer") or "v1"
         if v not in who and v != "v1000":
             who.append(v)
         if ws and not CREDIT.match(l["text"]) and not (a < 8 and "/" in l["text"]):
-            lines.append(dict(words=ws, e=b, v=v))
+            lines.append(dict(words=ws, e=b, v=v, **({"sec": (el["songPartIndex"], (pts[el["songPartIndex"]].get("name") if el["songPartIndex"] < len(pts) else None))} if isinstance(el.get("songPartIndex"), int) and el["songPartIndex"] >= 0 else {})))
     for l in lines:
         l["who"] = who.index(l["v"]) % 2 + 1 if len(who) > 1 and l["v"] in who else 0
     t = 0.0
@@ -569,6 +596,69 @@ async def search_all(s, q, timeout=7.0):
     return R, log
 
 
+def _parte(l, cortes):
+    """Un renglón partido antes de cada palabra indicada."""
+    w, r = l["words"], []
+    for a, b in zip([0] + cortes, cortes + [len(w)]):
+        r.append(dict(l, s=w[a][0], e=max(w[b - 1][1], w[a][0] + .2) if b < len(w) else l["e"], words=w[a:b]))
+    return r
+
+
+def renglones(out):
+    """Algunas fuentes juntan media estrofa en un solo renglón, que no entra en la pantalla. Se corta donde cortan las demás
+    y, si ninguna ayuda, en la pausa o la coma más cercana al medio."""
+    largo = lambda c: float(np.median([len(l["words"]) for l in c["lines"]]))
+    for c in out:
+        guia = min((o for o in out if o is not c and len(o["lines"]) >= 1.6 * len(c["lines"]) and 3 <= largo(o)), key=lambda o: abs(len(o["lines"]) - np.median([len(x["lines"]) for x in out])), default=None)
+        if guia and largo(c) > 7:
+            A, B = [x for l in c["lines"] for w in l["words"] for x in _pal(w[2])], [(x, k) for k, l in enumerate(guia["lines"]) for x in _texto(l)]
+            w = [-1] * len(A)
+            for m in difflib.SequenceMatcher(None, A, [x for x, _ in B], False).get_matching_blocks():      # tramos seguidos: las palabras repetidas no confunden
+                w[m.a:m.a + m.size] = range(m.b, m.b + m.size)
+            if w and np.mean([x >= 0 for x in w]) > .7:
+                N, i = [], 0
+                for l in c["lines"]:
+                    cor, ant, desde, ult, ub = [], None, 0, 0, None
+                    for k, x in enumerate(l["words"]):
+                        n = len(_pal(x[2]))
+                        q = next((v for v in w[i:i + n] if v >= 0), None)
+                        i += n
+                        if q is None:
+                            continue
+                        cand = [j for j in range(ult + 1, k) if re.search(r"\s$", l["words"][j - 1][2])] + [k]
+                        b, q = q, B[q][1]
+                        ini, fin = b == 0 or B[b - 1][1] != q, ub is not None and (ub + 1 >= len(B) or B[ub + 1][1] != B[ub][1])
+                        # palabras escritas distinto que en la guía: van con el verso al que le falta una; si no se sabe, donde no hay pausa
+                        ult, ub, k = k, b, cand[0] if fin and not ini else cand[-1] if ini and not fin else max(cand, key=lambda j: l["words"][j][0] - l["words"][j - 1][0]) if k else 0
+                        if ant is not None and q > ant and k - desde >= 2 and len(l["words"]) - k >= 2 and re.search(r"\s$", l["words"][k - 1][2]):
+                            cor.append(k)
+                            desde = k
+                        ant = q if ant is None else max(q, ant)
+                    N += _parte(l, cor)
+                c["lines"] = N
+        N, cola = [], list(c["lines"])
+        while cola:
+            l = cola.pop(0)
+            ws, tot = l["words"], sum(len(w[2]) for w in l["words"])
+            if tot <= 62 or len(ws) < 6:
+                N.append(l)
+                continue
+            ac, mejor = 0, None
+            for k in range(1, len(ws)):
+                ac += len(ws[k - 1][2])
+                if k < 2 or len(ws) - k < 2 or not re.search(r"\s$", ws[k - 1][2]):
+                    continue
+                v = 2.5 * abs(ac / tot - .5) - min(1, max(0, ws[k][0] - ws[k - 1][1])) - (.5 if re.search(r"[,.;:!?)]\s*$", ws[k - 1][2]) else 0) - (.3 if ws[k][2][:1].isupper() else 0)
+                if mejor is None or v < mejor[0]:
+                    mejor = v, k
+            if not mejor:
+                N.append(l)
+                continue
+            cola[:0] = _parte(l, [mejor[1]])
+        c["lines"] = N
+    return out
+
+
 async def _search_all(s, q, timeout=7.0, cuales=None):
     """Consulta todas las fuentes en paralelo. q: id, title, artist, dur, subs, lang"""
     q = dict(q, title=strip_feat(q["title"]), artist=main_artist(q["artist"]))
@@ -602,6 +692,10 @@ async def _search_all(s, q, timeout=7.0, cuales=None):
     if real - musica > .8:                          # dura como el tema solo -> va corrida por los cortes
         out = [con_cortes(c, cuts) if c["source"] not in ("ytm", "yt") and c.get("dur") and abs(c["dur"] - musica) + .3 < abs(c["dur"] - real)
                and abs(c["dur"] - musica) < 4 else c for c in out]
+    try:
+        renglones(out)
+    except Exception as e:                               # con los renglones largos también se puede cantar
+        print("renglones:", repr(e), flush=True)
     for c in out:
         c["score"] = round(rank(c, q["dur"]), 1)
         c["name"] = NAMES[c["source"]]

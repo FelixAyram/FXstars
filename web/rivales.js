@@ -31,7 +31,7 @@ const torreV = (t, fn) => t.map(e => h("div", { c: "piso" + (e.abierto ? "" : " 
 /* durante el tema: el rival suma a la par y se ve quién va ganando */
 RIV.arma = () => {
   const v = $("#rival"); if (v) v.remove(); RIV.v = null; const r = song && song.rival; if (!r || S.modo === "tocar") return; const ns = []; for (const l of song.lines) for (const n of l.notes) if (n.p != null) ns.push([n.s, n.e]); if (!ns.length) return; ns.sort((a, b) => a[0] - b[0]); let a = 0; const ac = ns.map(n => a += n[1] - n[0]);
-  RIV.v = { r, ns, ac, tot: a, va: null, i: 0, t: 0 }; $("#sing").append(h("div", { id: "rival" }, rivCara(r, "normal", "respira", 58), h("div", {}, h("b", {}, r.n), h("span", {}, "0"), h("small", {}, "")), h("em", {})));
+  RIV.v = { r, ns, ac, tot: a, va: null, i: 0, t: 0 }; $("#sing").classList.toggle("solo1", jug.length < 2); $("#sing").append(h("div", { id: "rival" }, rivCara(r, "normal", "respira", 58), h("div", {}, h("b", {}, r.n), h("span", {}, "0"), h("small", {}, "")), h("em", {})));
 };
 RIV.pts = t => { const q = RIV.v; while (q.i < q.ns.length && q.ns[q.i][1] < t) q.i++; while (q.i > 0 && q.ns[q.i - 1][1] > t) q.i--; const n = q.ns[q.i], b = q.i ? q.ac[q.i - 1] : 0, x = (b + (n && t > n[0] ? Math.min(t, n[1]) - n[0] : 0)) / q.tot; return q.r.s * clamp(x + .035 * Math.sin(x * 19 + q.r.s) * Math.sin(Math.PI * x), 0, 1) };
 RIV.dice = t => { const e = $("#rival em"); if (!e) return; e.textContent = t; e.classList.add("va"); clearTimeout(RIV.td); RIV.td = setTimeout(() => e.classList.remove("va"), 3200) };

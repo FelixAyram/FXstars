@@ -761,7 +761,15 @@ def ubica_todas(cands, mel, dur):
             S[c["id"]] = E, S[c["id"]][1]
             return [c] + [o for o in cands if o is not c], S
     U = {k: u[0] for k, u in S.items()}
-    return orden(cands, U, mel, acuerdo(cands, corr)), S
+    R = orden(cands, U, mel, acuerdo(cands, corr))
+    n = {c["id"]: sum(len(w[2].split()) for l in c["lines"] for w in l["words"]) for c in cands}
+    if len(R) > 2 and n[R[0]["id"]] < .985 * np.median(list(n.values())):   # le faltan palabras que las demás tienen: gana una completa que calce igual de bien
+        a = R[0]
+        o = next((o for o in R[1:] if o["sync"] == a["sync"] and n[o["id"]] >= .985 * np.median(list(n.values())) and cae(U[o["id"]]) > cae(U[a["id"]]) - .15), None)
+        if o:
+            R.remove(o)
+            R.insert(0, o)
+    return R, S
 
 
 def lista(mel):

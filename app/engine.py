@@ -15,7 +15,7 @@ import wave
 import numpy as np
 
 from . import calibrar
-from .dsp import (B, DEFAULTS, FS, NYIN, PART, Reverb, VoiceState, delay_block, limiter, mix_song, resample_read)
+from .dsp import (B, DEC, DEFAULTS, FS, NYIN, PART, Reverb, VoiceState, delay_block, limiter, mix_song, resample_read)
 from .huella import Armonicos, timbre
 
 RSZ = 1 << 16
@@ -213,6 +213,10 @@ class Engine:
         self.hw = 0
         self.frames = collections.deque(maxlen=4000)
         self.oye = False                       # escuchar un instrumento: acordes y golpes
+        self.directo = True                    # con auriculares: sin limpieza de voz ni anti-eco, que se comen las cuerdas
+        self.crudo = np.zeros((2, 47))         # cola del filtro que baja a 16 kHz
+        self.fase = [0, 0]
+        self.piso = [1e-3, 1e-3]               # ruido de la habitación, para no pedir un volumen fijo
         self.m16 = np.zeros((2, 8192))         # último medio segundo de cada micrófono, ya sin el eco (16 kHz)
         self.golpes = collections.deque(maxlen=200)
         self.env = np.full((2, 3), 1e-6)       # nivel rápido, nivel lento, tiempo del último golpe
@@ -308,9 +312,10 @@ class Engine:
             ti = int((sp + 0.029 * FS) / 480)
             tt = self.targ[i]
             tgt = tt[ti] if 0 <= ti < len(tt) else -1.0
+            x0 = x.copy() if self.oye else None
             fresh = v.run(x, ref, tgt)
             if self.oye:
-                self.escucha(i, v, sp)
+                self.escucha(i, v, sp, x0)
             if fresh:
                 self.frames.append((i, sp / FS, v.st[4], v.st[5], v.st[1], 10 * math.log10(v.st[19] + 1e-12), [round(float(x), 3) for x in timbre(v.yh[:NYIN])],
                                     self.arm[i].mide(v.hx, v.he, v.st[4]) if v.p[4] > 0 and hasattr(v, "hx") else None))
@@ -585,6 +590,7 @@ class Engine:
             else:
                 v = b + int(FS * c.get("tc", 0))
                 r = calibrar.ajustar(calibrar.analizar(x[FS // 2:a], x[a:b], x[v + FS // 5:], c["ch"], at))
+                r = calibrar.comprobar(r, x[FS // 2:a], x[v + FS // 5:])
                 if v > b:
                     r = calibrar.sellar(r, x[b:v], c["sig"][b:v])
                 lag = r["med"]["lag"]
@@ -653,6 +659,7 @@ class Engine:
             threading.Thread(target=self.guardar, args=(r, m["path"], dict(self.g)), daemon=True).start()
         elif c == "oir":
             self.oye = bool(m["on"])
+            self.directo = bool(m.get("directo", True))
         elif c == "calx":
             self.cal = None
             self.ncal += 1
@@ -677,16 +684,27 @@ class Engine:
             self.tell(ev="error", msg=traceback.format_exc())
         self.tell(ev="saved", path=path, ok=ok)
 
-    def escucha(self, i, v, sp):
-        n = ((int(v.st[2]) - 1) % 3 + B - int(v.st[2])) // 3      # 85 u 86 muestras, según cómo cae el diezmado
+    def limpio(self):
+        """¿Se puede escuchar el micrófono tal cual? Con auriculares siempre; con parlantes, solo si no hay música sonando."""
+        return self.directo or not self.playing and self.fade <= 0
+
+    def escucha(self, i, v, sp, x):
+        y = np.convolve(np.concatenate([self.crudo[i], x]), DEC, "valid")[(-self.fase[i]) % 3::3]
+        self.crudo[i] = x[-47:]
+        self.fase[i] = (self.fase[i] + B) % 3
+        if not self.limpio():
+            y = v.r16[:((int(v.st[2]) - 1) % 3 + B - int(v.st[2])) // 3]      # 85 u 86 muestras, según cómo cae el diezmado
+        n = len(y)
         z = self.m16[i]
         z[:-n] = z[n:]
-        z[-n:] = v.r16[:n]
+        z[-n:] = y
         e = self.env[i]
-        r = float(np.sqrt(np.mean(v.r16[:n] ** 2)) + 1e-7)
+        r = float(np.std(y) + 1e-7)
+        p = self.piso[i]
+        self.piso[i] = min(10 ** (-38 / 20), max(10 ** (-80 / 20), p + .03 * (r - p) if r < p else p * 1.0002))
         e[0] += .5 * (r - e[0])
         t = sp / FS + .029
-        if e[0] > 2.2 * e[1] and e[0] > 10 ** (-46 / 20) and abs(t - e[2]) > .1:
+        if e[0] > 2.2 * e[1] and e[0] > max(10 ** (-60 / 20), 3.2 * self.piso[i]) and abs(t - e[2]) > .1:
             e[2] = t
             self.golpes.append((i, round(t, 3)))
         e[1] += (.06 if r > e[1] else .02) * (r - e[1])
@@ -739,7 +757,10 @@ class Engine:
                 self.nc += 1
                 if self.nc % 5 == 0:
                     i = next((k for k in (0, 1) if self.readers[k]), 0)
-                    m["cr"] = [i, self.croma(i), round(float(self.v[i].st[1]), 1), round(10 * math.log10(self.v[i].st[19] + 1e-12), 1), self.notas]
+                    li = self.limpio()
+                    db = 20 * math.log10(float(np.std(self.m16[i][-2720:])) + 1e-7)
+                    m["cr"] = [i, self.croma(i), round(db, 1), -120.0 if li else round(10 * math.log10(self.v[i].st[19] + 1e-12), 1), self.notas,
+                               round(db - 20 * math.log10(self.piso[i]), 1)]
                 if self.golpes:
                     m["at"] = [self.golpes.popleft() for _ in range(len(self.golpes))]
             if self.ended:

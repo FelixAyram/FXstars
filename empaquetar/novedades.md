@@ -15,12 +15,14 @@
 
 - **Ukelele y guitarra:** la letra con los acordes, los dibujos, rasgueo, arpegio y punteo con tablatura. En fácil, medio o difícil.
 - Reconoce temas de a cuatro y de a tres, y la app te escucha y te dice si sonó bien.
+- **Partitura** con acordes, melodía y letra que avanza, te espera hasta que toques, y versión de cuatro acordes para empezar.
+- **Ranking, consejos y temas para practicar** en cada instrumento.
 - **Afinador** para los dos instrumentos y lecciones cortas de música.
 
 ### Jugar
 
 - **Avatar** para cada perfil, con pelo, ropa, accesorios y colores.
-- **Rangos**, modo competitivo, torneo contra 26 rivales inventados y ranking mundial opcional.
+- **Rangos**, modo competitivo, torneo contra 31 rivales inventados y ranking mundial opcional.
 - **Cinco estilos, cada uno con su versión de día y de noche**: pradera, manuscrito, estanque, romance y jardín.
 - **Tu voz:** qué tipo de voz tenés, dónde afinás mejor y temas que te quedan cómodos.
 - **Melisa**, el hada, responde sobre la app y cambia ajustes si se lo pedís.

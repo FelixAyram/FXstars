@@ -33,7 +33,7 @@ class Player:
                     continue
                 w = 2.0 if n["t"] in ("g", "rg") else .5 if n.get("q") else 1.0
                 # [inicio, fin, nota, peso, verso, ganado (s), dudosa, cantado (s), errores, tiempo pasado]
-                self.notes.append([n["s"], n["e"], n.get("p") if n["t"] in ("n", "g") else None, w, li, 0.0, bool(n.get("q")), 0.0, [], 0.0])
+                self.notes.append([n["s"], n["e"], n.get("p") if n["t"] in ("n", "g") else None, w, li, 0.0, bool(n.get("q")), 0.0, [], 0.0, n.get("cv")])
         self.total = sum((n[1] - n[0]) * n[3] for n in self.notes) or 1.0
         self.lt = [0.0] * len(self.lines)
         for n in self.notes:
@@ -130,6 +130,12 @@ class Player:
             v = self.rit if active else 0.0
         elif sung:
             err, show = self._error(midi, n[2], dt)
+            if n[10]:                                       # la nota se mueve: también vale seguir la curva que se ve en pantalla
+                x = max(0.0, min(1.0, (t - n[0]) / max(.01, n[1] - n[0]))) * (len(n[10]) - 1)
+                i = min(int(x), len(n[10]) - 2)
+                c = n[10][i] + (n[10][i + 1] - n[10][i]) * (x - i)
+                if abs(err - c) < abs(err):
+                    err -= c
             if abs(err) > self.a and self.k and t - n[0] < .1 and ns[self.k - 1][2] is not None and n[0] - ns[self.k - 1][1] < .08:
                 e2 = (midi - ns[self.k - 1][2] + 6) % 12 - 6            # todavía viene de la nota anterior
                 if abs(e2) < abs(err):

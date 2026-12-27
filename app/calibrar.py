@@ -8,7 +8,7 @@ from .dsp import B, DEC, DEFAULTS, FS, NYIN, VoiceState, yin
 
 NW = 2048
 FR = np.fft.rfftfreq(NW, 1 / FS)
-T_RUIDO, T_PITIDOS, T_CANTO, T_VOZ = 2.5, 5.6, 7.0, 9.0
+T_RUIDO, T_PITIDOS, T_CANTO, T_VOZ = 2.5, 5.6, 7.0, 14.0
 BANDAS = [(100, 300), (300, 1000), (1000, 3000), (3000, 6000), (6000, 10000), (10000, 16000)]
 # balance típico de una voz cantada bien captada, en dB contra la banda 300-1000 Hz
 IDEAL = np.array([-3.0, 0.0, -8.0, -17.0, -23.0, -33.0])
@@ -82,6 +82,57 @@ def sellar(r, x, sig):
     med["fuga"], med["margen"] = round(f, 1), m
     r["avisos"].insert(0, "Todavía se cuela la voz del cantante por los parlantes: bajá un poco el volumen, alejá el micrófono del parlante o usá auriculares, y repetí la prueba."
                        if f >= 2 else "Hice sonar tu última canción sin que cantes y no la confundí con tu voz.")
+    return r
+
+
+def lectura(ruido, voz, p):
+    """Repite la grabación por la misma cadena del juego. Devuelve (% del canto que la app lee, % del ruido que confunde con voz)."""
+    v = VoiceState()
+    v.set({**DEFAULTS, **p, "aec": 0, "agc": 0, "monitor": 0})
+    nada, r = np.zeros((2, B)), []
+    for x in (ruido, voz):
+        d = []
+        for i in range(0, len(x) - B, B):
+            if v.run(x[i:i + B].copy(), nada):
+                d.append((i / FS, v.st[1], v.st[4], v.st[5]))
+        r.append(np.array(d).reshape(-1, 4))
+    pasa = [(d[:, 1] > p["gate_db"]) & (d[:, 2] > 0) & (d[:, 3] > .35) for d in r]
+    # lo que tendría que leer: donde la grabación sin procesar tiene una nota clara y volumen de canto
+    q, nv = notas(pasa_altos(voz)), niveles(pasa_altos(voz))
+    tq = (NYIN + 320 * np.arange(len(q))) * 3 / FS
+    fuerte = np.percentile(nv, 90) - 18
+    debe = ~np.isnan(np.interp(r[1][:, 0], tq, q)) & (np.interp(r[1][:, 0], np.arange(len(nv)) * .02, nv) > fuerte) if len(q) else np.zeros(len(r[1]), bool)
+    return (float(pasa[1][debe].mean() * 100) if debe.sum() > 20 else 0.0), (float(pasa[0].mean() * 100) if len(pasa[0]) else 0.0)
+
+
+def comprobar(r, ruido, voz):
+    """Prueba los ajustes con lo que se acaba de cantar y corrige la puerta y la limpieza hasta que lea todo sin tomar el ruido."""
+    p, med = r["p"], r["med"]
+    if not r["ok"]:
+        return r
+    ganados, lee, falso = None, 0.0, 0.0
+    for _ in range(9):
+        lee, falso = lectura(ruido, voz, p)
+        pt = lee - 4 * falso
+        if ganados is None or pt > ganados[0] + .3:
+            ganados = pt, dict(p), lee, falso
+        if lee >= 98 and falso < 1:
+            break
+        if falso >= 1 and p["gate_db"] < -25:
+            p["gate_db"] += 3.0
+        elif p["gate_db"] > -72:
+            p["gate_db"] -= 3.0
+        elif p["denoise"] > .15:
+            p["denoise"] = round(p["denoise"] * .6, 2)
+        else:
+            break
+    _, mejor, lee, falso = ganados
+    p.update(mejor)
+    med["lee"], med["falso"] = round(lee, 1), round(falso, 1)
+    r["avisos"].insert(0, f"Repetí tu canto por la misma cadena del juego: te leo el {lee:.0f} % de lo que cantaste." if lee >= 90
+                       else f"Leo solo el {lee:.0f} % de lo que cantaste. Acercate al micrófono, cantá un poco más fuerte y repetí la prueba.")
+    if lee < 90:
+        r["nota"] = min(r["nota"], int(lee * .7))
     return r
 
 

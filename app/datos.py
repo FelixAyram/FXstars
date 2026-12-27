@@ -38,7 +38,7 @@ def base_settings():
                 offs=[0, 0], level="normal", duet="duelo", quality=720, dim=.3, bleed=True, folders=[],
                 favs=[], usdb_user="", usdb_pw="", yt="", auto=True, cache_gb=4, record=True, first=True, spkvoz=False, skip=True, calib=[None, None],
                 turnos=False, grupo=[], saltar=False, corte=True, fx=.7, musica=.35, botones=.6, intro=True, estilo="pradera", pastel=True, margen=[-9, -9], carpetas=[],
-                modo="cantar", inst="ukelele", texto=1.15, vozmia=True, latino=False, nombres=True, silabas=True, competi=False, parlante=[None, None],
+                modo="cantar", inst="ukelele", texto=1.15, vozmia=True, latino=False, nombres=True, partir=False, competi=False, parlante=[None, None],
                 rival="", album=[], cuarta=True, vozmeme=True, tema="claro")
 
 
@@ -127,6 +127,25 @@ class Store:
             p["cara"] = m["cara"]
         if "efecto" in m:
             p["efecto"] = str(m["efecto"])[:24]
+        self.save()
+
+    def tocado(self, m):
+        """Un tema tocado con ukelele o guitarra: queda el mejor de cada uno y cómo sale cada acorde."""
+        p, k = self.profile(m.get("p")), m.get("inst")
+        if not p or k not in ("ukelele", "guitarra"):
+            return
+        d = p.setdefault("toca", {}).setdefault(k, dict(n=0, temas={}, ac={}))
+        pc, niv = max(0, min(100, int(m.get("pc", 0)))), max(0, min(3, int(m.get("niv", 0))))
+        pts = round(pc * (1, 1.3, 1.7, 2.2)[niv])
+        d["n"] += 1
+        s = str(m.get("id"))[:40]
+        if pts >= d["temas"].get(s, {}).get("pts", -1):
+            d["temas"][s] = dict(t=str(m.get("t", ""))[:80], a=str(m.get("a", ""))[:80], pc=pc, niv=niv, pts=pts, ts=int(time.time()))
+        if len(d["temas"]) > 150:
+            del d["temas"][min(d["temas"], key=lambda x: d["temas"][x]["pts"])]
+        for a in (m.get("ac") or [])[:24]:
+            q = d["ac"].setdefault(f"{int(a[0]) % 12}|{str(a[1])[:5]}", [0, 0])
+            q[0], q[1] = q[0] * .8 + max(0, float(a[2])), q[1] * .8 + max(0, min(float(a[2]), float(a[3])))      # pesa más lo último
         self.save()
 
     def examen(self, pid, notas):
