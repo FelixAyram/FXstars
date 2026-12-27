@@ -114,6 +114,7 @@ async def main():
                     await asyncio.sleep(2.5)
                     await foto("resultados")
                     di("resultado:", (await js("$('#res').innerText"))[:1500].replace("\n", " | "))
+                    di("grabación guardada en", await hasta("!!$('#res audio')", 30))
                     di("escucha:", await js("(async()=>{const a=$('#res audio');if(!a)return 'NO HAY GRABACION';a.muted=true;await a.play();await new Promise(r=>setTimeout(r,1500));const x=a.duration+' '+a.currentTime;a.pause();return x})()"))
                 await js("quit();1")
                 await asyncio.sleep(.5)
@@ -186,6 +187,7 @@ async def main():
                 await asyncio.sleep(5)
                 os.system(f"adb exec-out screencap -p > {OUT}/real_google.png")
                 for _ in range(4):                               # si Google ya cambió de página, el primer Atrás vuelve dentro de ella
+                    os.system("adb shell 'uiautomator dump /sdcard/u.xml >/dev/null; cat /sdcard/u.xml' | python android/pruebas/entendido.py")   # el lanzador del emulador a veces se cuelga y su cartel se come el Atrás
                     os.system("adb shell input keyevent BACK")
                     await asyncio.sleep(3)
                     if await js("/No se inici/.test($('#toast').innerText)"):
