@@ -9,7 +9,7 @@ from numba import njit
 
 from . import MOVIL
 from .analysis import DT
-from .letras import syllables
+from .letras import spread, syllables
 from .textos import norm
 
 PASO = 2                                            # tramas por casilla
@@ -607,6 +607,35 @@ def ubica(L, mel, palabra, d=None):
                 w[0] = min(w[0], y["s"] - .05)
                 w[1] = max(w[0] + .04, min(w[1], y["s"]))
     return N, float(np.nanmedian(d))
+
+
+def marcada(M, mel, dur):
+    """Letra marcada a mano: M = [[segundo, texto]]. Quien marca aprieta un poquito tarde y con pulso irregular, así que cada
+    comienzo se corre a la entrada de la voz más cercana, y las palabras se reparten sobre lo que se canta."""
+    O, V = senales(mel)
+    M = sorted((float(s), str(x).strip()) for s, x in M if str(x).strip())
+    if not M:
+        return []
+    q = np.arange(-int(.42 / H), int(.18 / H) + 1)                  # lo normal es apretar tarde, no temprano
+    n = len(O)
+    p = np.zeros((len(M), len(q)))
+    for k, (s, _) in enumerate(M):
+        i = int(round(s / H)) + q
+        g = lambda j: V[np.clip(i + j, 0, n - 1)]
+        p[k] = O[np.clip(i, 0, n - 1)] + 1.2 * (g(1) + g(2) + g(3)) / 3 - 1.2 * (g(-1) + g(-2) + g(-3)) / 3
+    comun = p.mean(0)                                               # la demora de esta persona en este tema
+    c = float(q[(comun - .8 * np.abs(q * H + .1)).argmax()] * H)
+    L = []
+    for k, (s, x) in enumerate(M):
+        s = s + float(q[(p[k] - ((q * H - c) / .1) ** 2 / 2).argmax()] * H)
+        s = max(.05, s, L[-1]["s"] + .2 if L else 0)
+        sig = M[k + 1][0] + c if k + 1 < len(M) else dur
+        ws = spread(x, s, max(s + .4, min(sig - .05, s + 14)))
+        L.append(dict(s=s, e=ws[-1][1], who=0, words=[list(w) for w in ws]))
+    for x, y in zip(L, L[1:]):
+        if x["e"] > y["s"]:
+            x["e"] = max(x["s"] + .1, y["s"])
+    return ubica(L, mel, False, np.zeros(len(L)))[0]
 
 
 def ubica_todas(cands, mel, dur):

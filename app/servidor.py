@@ -294,6 +294,7 @@ class App:
         self.eng("stop")
         self.eng("mix", p=self.st.s["mix"])
         self.game = None
+        self.marcando = False
         if sid in ejercicios.LISTA:
             return await self.ejercicio(sid)
         d = os.path.join(CACHE, sid)
@@ -332,7 +333,7 @@ class App:
         song = dict(id=sid, artist=artist, title=title, thumb=thumb, dur=dur, local=bool(loc))
         self.cast(dict(ev="song", song=song))
         # letras y partitura arrancan ya, sin esperar el audio
-        q = dict(id=sid, title=title, artist=artist, dur=dur, subs=(inf or {}).get("subtitles"), lang=(inf or {}).get("language"))
+        q = dict(id=sid, title=title, artist=artist, dur=dur, video=(inf or {}).get("title"), canal=(inf or {}).get("channel"), subs=(inf or {}).get("subtitles"), lang=(inf or {}).get("language"))
 
         async def buscar():
             q["cuts"] = song["cuts"] = await letras.sponsorblock(self.http, sid)
@@ -405,6 +406,7 @@ class App:
         self.paso("llegó la partitura")
         for i, c in enumerate(lyr):
             c["id"] = f"{c['source']}{i}"
+        lyr = self.marcada(sid, mel, song["dur"]) + lyr
         song.update(lyrics=lyr, log=log, mel=mel, charts=[], ms=saved["ms"] or 0, a48=a48, ins=ins, gain=gain)
         for sc, it in charts[:3]:
             try:
@@ -453,6 +455,7 @@ class App:
         self.prune(sid)
         del vtask
 
+    marcando = False                                     # alguien está marcando la letra a mano
     ya = {}                                              # últimas canciones preparadas: {id: canción}
 
     async def de_nuevo(self, sid, req, d, t0):
@@ -583,10 +586,13 @@ class App:
     @staticmethod
     def ubicada(s, pick):
         """La letra puesta sobre la voz de este video. Se calcula una vez por canción y por letra."""
+        if pick["id"] == "propia":
+            return pick["lines"], 0.0                    # ya se acomodó a la voz al marcarla
         if "sinc" not in s:
-            top = [c for c in s["lyrics"] if c.get("lines")][:8]
+            mia = [c for c in s["lyrics"] if c["id"] == "propia"]
+            top = [c for c in s["lyrics"] if c.get("lines") and c["id"] != "propia"][:8]
             top, s["sinc"] = sincro.ubica_todas(top, s["mel"], s["dur"])
-            s["lyrics"] = top + [c for c in s["lyrics"] if c["id"] not in s["sinc"]]
+            s["lyrics"] = mia + top + [c for c in s["lyrics"] if c["id"] not in s["sinc"] and c["id"] != "propia"]
             s["arb"] = {}
         k = pick["id"]
         if k not in s["arb"]:                           # donde no coincide con las otras fuentes decide la voz grabada
@@ -594,6 +600,43 @@ class App:
             otras = [s["sinc"][c["id"]][0] for c in s["lyrics"] if c["id"] != k and c["id"] in s["sinc"]]
             s["arb"][k] = (L, off) if L and L[0].get("el") else (sincro.corre(L, sincro.arbitra(L, otras, s["mel"])), off)
         return s["arb"][k]
+
+    def marcada(self, sid, mel, dur):
+        """La letra que alguien marcó a mano para este tema, si hay: [candidata] o []."""
+        try:
+            with open(self.propia(sid), encoding="utf8") as h:
+                L = sincro.marcada(json.load(h), mel, dur)
+            return [dict(id="propia", source="propia", name=letras.NAMES["propia"], sync="line", lines=L, dur=None, match=1.0, score=200)] if L else []
+        except FileNotFoundError:
+            return []
+        except Exception:
+            traceback.print_exc()
+            return []
+
+    def propia(self, sid):
+        return os.path.join(DATA, "letras_propias", re.sub(r"[^\w-]", "_", str(sid)) + ".json")
+
+    def marcar(self, m):
+        """Guarda (o saca, si viene vacía) la letra marcada a mano y pasa a usarla."""
+        s, f = self.song, self.propia(self.song["id"])
+        M = [[round(float(t), 3), str(x)[:300]] for t, x in m[:600] if str(x).strip()]
+        if M:
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            with open(f + ".tmp", "w", encoding="utf8") as h:
+                json.dump(M, h, ensure_ascii=False)
+            os.replace(f + ".tmp", f)
+        elif os.path.exists(f):
+            os.replace(f, f + ".antes")              # sacada, pero recuperable
+        s["lyrics"] = self.marcada(s["id"], s["mel"], s["dur"]) + [c for c in s["lyrics"] if c["id"] != "propia"]
+        for c in s["charts"]:
+            c.pop("arb", None)
+        if M:
+            s["ms"] = 0
+        self.st.offset(s["id"], ms=s["ms"], lyr="v2:propia" if M else "v2:")
+        self.ya.pop(s["id"], None)
+        self.choose("propia" if M else None)
+        self.cast(self.song_msg())
+        self.cast(dict(ev="marcada", n=len(M)))
 
     def partitura(self, s, c):
         """Una partitura hecha para el disco, acomodada a este video si agrega o saca partes."""
@@ -898,7 +941,7 @@ class App:
             if re.fullmatch(r"[\w-]{11}", m["id"]) and len(self.pend) < 3 and not cuenta.exige():
                 asyncio.ensure_future(self.get_info(m["id"])).add_done_callback(lambda f: f.cancelled() or f.exception())
         elif c == "play":
-            if s["record"] and self.pos < 1:
+            if s["record"] and self.pos < 1 and not self.marcando:
                 self.eng("rec", on=True, en=REC)
             self.eng("play")
         elif c == "pause":
@@ -931,6 +974,21 @@ class App:
             src = next((x.get("source", x["id"]) for x in self.song["lyrics"] + self.song["charts"] if x["id"] == m["id"]), None)
             self.st.offset(self.song["id"], lyr=f"v2:{src}")
             self.cast(self.song_msg())
+        elif c == "marca" and self.song:                  # mientras se marca la letra no hay puntaje
+            self.marcando = bool(m["on"])
+            self.abandona()
+            self.game = None
+            if not m["on"]:
+                self.build()
+        elif c == "marcada" and self.song:
+            self.marcar(m["m"])
+        elif c == "plana" and self.song:
+            inf = (self.infos.get(self.song["id"]) or (0, None))[1] or {}
+            try:
+                t = await asyncio.wait_for(letras.plana(self.http, dict(title=self.song["title"], artist=self.song["artist"], video=inf.get("title"))), 8)
+            except Exception as e:
+                t = print("sin letra plana:", repr(e), flush=True)
+            self.cast(dict(ev="plana", id=self.song["id"], txt=t))
         elif c == "ms" and self.song:
             self.song["ms"] = max(-20000, min(20000, float(m["ms"])))
             self.st.offset(self.song["id"], ms=self.song["ms"])

@@ -11,14 +11,14 @@ import re
 import xml.etree.ElementTree as ET
 import zlib
 
-from .textos import clean_title, cubre, main_artist, norm, similar, strip_feat
+from .textos import _latino, clean_title, cubre, main_artist, norm, otros_nombres, similar, strip_feat
 
 UA = {"User-Agent": "Mozilla/5.0 karaoke-app/1.0"}
 CREDIT = re.compile(r"^\s*(作词|作曲|编曲|制作人|词|曲|lyrics by|composed by|written by|produced by|作詞|编|混音|母带|录音|监制|"
                     r"发行|出品|publisher|producer|arranged by)\s*[:：]?|[\u4e00-\u9fff ]{2,8}\s*[:：]", re.I)
 NAMES = {"boidu": "Better Lyrics (Apple TTML)", "lrclib": "LRCLIB", "netease": "NetEase", "kugou": "KuGou",
          "unison": "Unison (Better Lyrics)", "yt": "Subtítulos de YouTube", "lyricsplus": "YouLy+ (Apple)",
-         "qq": "QQ Music", "lrcred": "LRC.RED (Apple)", "ytm": "YouTube Music (Musixmatch)"}
+         "qq": "QQ Music", "lrcred": "LRC.RED (Apple)", "ytm": "YouTube Music (Musixmatch)", "propia": "Marcada por vos"}
 
 
 async def _get(s, url, js=True, **kw):
@@ -474,6 +474,7 @@ def con_cortes(c, cuts):
 
 
 SOURCES = [boidu, lyricsplus, lrcred, qq, ytm, lrclib, unison, netease, kugou, yt_subs]
+NOMBRE = [boidu, lyricsplus, lrcred, qq, lrclib, netease, kugou]      # las que buscan por nombre y no por video
 
 
 def rank(c, dur):
@@ -512,14 +513,65 @@ async def catalogo(s, title, channel, dur=0):
             return mejor[1:]
 
 
+async def plana(s, q):
+    """La letra sola, sin tiempos, para marcarla a mano. Devuelve el texto o None."""
+    async def una(a, t):
+        r = await _get(s, "https://lrclib.net/api/search", params={"q": f"{main_artist(a)} {strip_feat(t)}"})
+        return [(similar(i["trackName"], t) * .6 + similar(i["artistName"], a) * .4, i["plainLyrics"]) for i in r or [] if i.get("plainLyrics")]
+    ns = [(q["artist"], q["title"])] + otros_nombres(q.get("video"), None, q["artist"], q["title"])[:4]
+    r = [x for l in await asyncio.gather(*[una(a, t) for a, t in ns], return_exceptions=True) if isinstance(l, list) for x in l]
+    m = max(r, key=lambda x: x[0], default=(0, None))
+    return m[1] if m[0] > .7 else None
+
+
+async def _deezer(s, video, dur):
+    """El mismo tema con el nombre con el que figura en el catálogo: el artista está en el título y dura lo mismo."""
+    r = []
+    async with s.get("https://api.deezer.com/search", params=dict(q=re.sub(r"[^\w']+", " ", clean_title(video)), limit=10), headers=UA) as h:
+        d = await h.json(content_type=None)
+    for it in d.get("data") or []:
+        a, n = it["artist"]["name"], re.sub(r"\s*[\(\[].*$", "", it["title"]) or it["title"]
+        if cubre(a, video) > .99 and dur and abs(it["duration"] - dur) < 8 and (a, n) not in r:
+            r.append((a, n))
+    return r[:2]
+
+
 async def search_all(s, q, timeout=7.0):
+    """Consulta todas las fuentes. Si no hay nada (o solo los subtítulos), prueba con otras maneras de leer el título."""
+    R, log = await _search_all(s, q, timeout)
+    if any(c["source"] not in ("yt", "ytm") for c in R) or not q.get("video"):
+        return R, log
+    alt = otros_nombres(q["video"], q.get("canal"), q["artist"], q["title"])
+    try:
+        alt += [x for x in await asyncio.wait_for(_deezer(s, q["video"], q["dur"]), 2) if x not in alt]
+    except Exception as e:
+        print("sin catálogo:", repr(e), flush=True)
+    if not alt:
+        return R, log
+    raro = not _latino(q["video"])
+    for r in await asyncio.gather(*[_search_all(s, dict(q, artist=a, title=t), 5.0, NOMBRE) for a, t in alt[:6]], return_exceptions=True):
+        if isinstance(r, Exception):
+            continue
+        for c in r[0]:
+            if not c.get("dur") or abs(c["dur"] - q["dur"]) > 12 or c["match"] < .8:
+                continue                            # con otro nombre hay que estar más seguro de que es el mismo tema
+            if raro and all(_latino(w[2]) for l in c["lines"] for w in l["words"]):
+                continue                            # título en otro alfabeto y letra toda en inglés: es otra versión
+            if not any(x["source"] == c["source"] and x["lines"][0] == c["lines"][0] for x in R):
+                R.append(c)
+                log[c["source"]] = f"1 · {c['sync']} (con otro nombre)"
+    R.sort(key=lambda c: -c["score"])
+    return R, log
+
+
+async def _search_all(s, q, timeout=7.0, cuales=None):
     """Consulta todas las fuentes en paralelo. q: id, title, artist, dur, subs, lang"""
     q = dict(q, title=strip_feat(q["title"]), artist=main_artist(q["artist"]))
     cuts = q.get("cuts") or []
     real = q["dur"]
     musica = max(30.0, real - sum(b - a for a, b, _ in cuts))      # lo que dura el tema sin los agregados del video
     qa = dict(q, dur=musica)
-    ts = {asyncio.create_task(f(s, q if f in (ytm, yt_subs) else qa)): f.__name__ for f in SOURCES}
+    ts = {asyncio.create_task(f(s, q if f in (ytm, yt_subs) else qa)): f.__name__ for f in cuales or SOURCES}
     done, pend = await asyncio.wait(ts, timeout=timeout)
     for p in pend:
         p.cancel()
