@@ -194,6 +194,31 @@ def consenso(cands, mel):
     return D
 
 
+def acuerdo(cands, D):
+    """Cuánto coincide cada letra, ya ubicada, con las demás: {id: 0..1}. Las copias de una misma letra cuentan una sola vez."""
+    F, copia = {}, {}
+    for i, a in enumerate(cands):
+        for b in cands[i + 1:]:
+            q = _comunes(a["lines"], b["lines"])
+            if len(q) < 8:
+                continue
+            x = np.array([b["lines"][j]["s"] + D[b["id"]][j] - a["lines"][k]["s"] - D[a["id"]][k] for k, j in q])
+            y = np.array([b["lines"][j]["s"] - a["lines"][k]["s"] for k, j in q])
+            if np.mean(np.abs(y - np.median(y)) < .02) > .9:
+                copia[b["id"]] = copia.get(a["id"], a["id"])
+            F[a["id"], b["id"]] = F[b["id"], a["id"]] = float(np.mean(np.abs(x) < .35))
+    r = {}
+    for c in cands:
+        k, g = c["id"], {}
+        for d in cands:
+            j = d["id"]
+            if (k, j) in F and copia.get(j, j) != copia.get(k, k):
+                g[copia.get(j, j)] = F[k, j]
+        if len(g) >= 2:                             # con una sola opinión en contra no se sabe quién tiene razón
+            r[k] = sum(g.values()) / len(g)
+    return r
+
+
 def ubica(L, mel, palabra, d=None):
     """Letra lista para cantar: versos corridos a su lugar y palabras sobre la voz. Devuelve (versos, corrimiento típico)."""
     if len(L) < 4:

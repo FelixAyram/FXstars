@@ -476,51 +476,6 @@ def con_cortes(c, cuts):
 SOURCES = [boidu, lyricsplus, lrcred, qq, ytm, lrclib, unison, netease, kugou, yt_subs]
 
 
-def fuse(word, ref):
-    """Palabras de una versión del tema con los tiempos de otra: empareja los versos por el
-    texto y corre cada tramo lo que haga falta. Así la letra por palabra del disco calza con el video."""
-    A, R = word["lines"], ref["lines"]
-    tx = lambda l: norm("".join(w[2] for w in l["words"]))
-    a, b = [tx(l) for l in A], [tx(l) for l in R]
-    n, m = len(a), len(b)
-    D = [[0.0] * (m + 1) for _ in range(n + 1)]
-    sim = {}
-    for i in range(n - 1, -1, -1):
-        for j in range(m - 1, -1, -1):
-            v = 0.0
-            if abs(A[i]["s"] - R[j]["s"]) < 25 and a[i] and b[j]:
-                # a veces una fuente parte el verso en dos: alcanza con que empiecen igual
-                k = min(len(a[i]), len(b[j]))
-                v = 1.0 if a[i] == b[j] else .9 if k > 5 and a[i][:k] == b[j][:k] else similar(a[i], b[j])
-                v = v if v > .6 else 0.0
-            sim[i, j] = v
-            D[i][j] = max(D[i + 1][j], D[i][j + 1], D[i + 1][j + 1] + v if v else 0)
-    i = j = 0
-    pares = []
-    while i < n and j < m:
-        if sim[i, j] and abs(D[i][j] - D[i + 1][j + 1] - sim[i, j]) < 1e-9:
-            pares.append((i, R[j]["s"] - A[i]["s"]))
-            i, j = i + 1, j + 1
-        elif D[i][j] == D[i + 1][j]:
-            i += 1
-        else:
-            j += 1
-    if len(pares) < max(4, .5 * min(n, m)):
-        return None
-    off = []
-    for i in range(n):                              # mediana de los versos cercanos: cada tiempo suelto tiene error
-        c = sorted(pares, key=lambda p: abs(p[0] - i))[:7]
-        d = sorted(x for _, x in c)
-        off.append(d[len(d) // 2])
-    lines = [dict(l, s=l["s"] + o, e=l["e"] + o, words=[[w[0] + o, w[1] + o, w[2]] for w in l["words"]]) for l, o in zip(A, off)]
-    for x, y in zip(lines, lines[1:]):
-        if x["e"] > y["s"] > x["s"]:
-            x["e"] = y["s"]
-            for w in x["words"]:
-                w[1] = max(w[0] + .04, min(w[1], y["s"]))
-    return dict(word, lines=lines, dur=ref["dur"], corr=round(sorted(off)[n // 2], 2), ref=ref["source"])
-
-
 def rank(c, dur):
     s = 100 if c["sync"] == "word" else 55
     s += {"boidu": 14, "unison": 12, "lrclib": 8, "netease": 6, "kugou": 4, "yt": 6, "lyricsplus": 13, "lrcred": 12, "qq": 7, "ytm": 13}[c["source"]]
@@ -590,14 +545,6 @@ async def search_all(s, q, timeout=7.0):
     if real - musica > .8:                          # dura como el tema solo -> va corrida por los cortes
         out = [con_cortes(c, cuts) if c["source"] not in ("ytm", "yt") and c.get("dur") and abs(c["dur"] - musica) + .3 < abs(c["dur"] - real)
                and abs(c["dur"] - musica) < 4 else c for c in out]
-    # letra por palabra de otra versión + versos con los tiempos de este video
-    refs = [c for c in out if c["source"] == "ytm"] or [c for c in out if c["source"] in ("lrclib", "unison", "boidu", "lrcred", "lyricsplus")
-                                                       and c.get("dur") and abs(c["dur"] - q["dur"]) <= 1.2]
-    if refs:
-        for c in [c for c in out if c["sync"] == "word" and c is not refs[0]]:
-            f = fuse(c, refs[0])
-            if f and abs(f["corr"]) > .2:
-                out[next(i for i, x in enumerate(out) if x is c)] = f
     for c in out:
         c["score"] = round(rank(c, q["dur"]), 1)
         c["name"] = NAMES[c["source"]]

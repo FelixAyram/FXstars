@@ -358,7 +358,7 @@ class App:
         self.step("letra", f"Letra en {n} fuente{'s' if n != 1 else ''}" if n else "Sin letra sincronizada", True, not n and not song["charts"])
         if lyr and not song["charts"]:
             try:
-                await run(lambda: self.ubicada(song, lyr[0]))
+                await run(lambda: (self.ubicada(song, lyr[0]), self.ubicada(song, song["lyrics"][0])))
             except Exception:
                 traceback.print_exc()
         self.song = song
@@ -478,6 +478,9 @@ class App:
         if "corr" not in s:
             top = [c for c in s["lyrics"] if c.get("lines")][:8]
             s["corr"], s["sinc"] = sincro.consenso(top, s["mel"]), {}
+            q = sincro.acuerdo(top, s["corr"])      # una letra mal marcada desentona con todas las demás: va al fondo
+            m = max(q.values(), default=0)
+            s["lyrics"].sort(key=lambda c: -(c.get("score", 0) - 50 * (m - q.get(c["id"], m))))
         k = pick["id"]
         if k not in s["sinc"]:
             s["sinc"][k] = sincro.ubica(pick["lines"], s["mel"], pick["sync"] == "word", s["corr"].get(k))
@@ -973,7 +976,7 @@ class App:
     async def r_index(self, r):
         if MOVIL and r.query.get("k") != self.token:      # en el celular otras apps también ven este puerto
             raise web.HTTPForbidden()
-        t = open(os.path.join(HERE, "web", "index.html"), encoding="utf8").read().replace("%TOKEN%", self.token).replace("%CLASE%", ("movil " if MOVIL else "") + ("" if self.st.s["intro"] else "sinintro "))
+        t = open(os.path.join(HERE, "web", "index.html"), encoding="utf8").read().replace("%TOKEN%", self.token).replace("%CLASE%", ("movil " if MOVIL else "") + ("" if self.st.s["intro"] else "sinintro ") + f'e-{re.sub("[^a-z]", "", str(self.st.s["estilo"]))} ')
         return web.Response(text=t, content_type="text/html", headers={"Cache-Control": "no-store"})
 
     @web.middleware
