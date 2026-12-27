@@ -191,7 +191,7 @@ const OSC = { [VERDE]: "#55783f", [NARANJA]: "#94651f", [ROJO]: "#a3574c" };
 function lane(L, y, H, ley, t, T, junta) {
   const E = E0(), CE = E.ce || (E.osc ? "#1f9ecb" : "#6fd6fb"), ch = chica(), Hp = H - ley, pie = ch ? 8 : 16, zf = clamp(Hp * .25 / 100, ch ? .56 : .6, 1), af = 100 * zf, cab = af + 14, q = (Hp - pie - cab) / (L.hi - L.lo), Y = m => y + Hp - pie - (paso(m + L.oct) - L.lo) * q, nh = clamp(q * 2.1 * (GROSOR[S.level] || 1), ch ? 15 : 22, ch ? 42 : 66), x0 = ch ? 46 : 112, x1 = W - (ch ? 12 : 46);
   const alto = ley || clamp((HH - 64 - BAR.al) * .26, 170, 360), AT = Math.min(W - (ch ? lanes.length > 1 ? 84 : 28 : 290), 1500), pg = pantallas(L, x0, x1, alto, AT, LETRA[pj(L.ks[0]).letra] || 1), i = cual(pg, t), p = pg[i];
-  if (L.i0 !== i) { L.sube = i === L.i0 + 1; L.i0 = i; L.tc = L.re ? -1e9 : T } if (L.re) { L.re = false; L.pone = [cual(L.bl || [], t), -1]; if (L.bl && L.bl.length) { const q = L.pone[0] < 0 ? L.bl.length - 1 : L.pone[0]; L.pone = q % 2 ? [q + 1, q] : [q, q + 1]; L.tm0 = L.tm1 = -1e9 } }      /* al girar o agrandar, la letra no se va */ const pasoP = blando(clamp((T - L.tc) / 800, 0, 1));
+  if (L.i0 !== i) { L.sube = i === L.i0 + 1; L.i0 = i; L.tc = L.re ? -1e9 : T } if (L.re) { L.re = false; L.pone = [cual(L.bl || [], t), -1]; if (L.bl && L.bl.length) { const q = L.pone[0] < 0 ? L.bl.length - 1 : L.pone[0]; const o = L.bl[q + 1] ? q + 1 : q - 1; L.pone = q % 2 ? [o, q] : [q, o]; L.tm0 = L.tm1 = -1e9 } }      /* al girar o agrandar, la letra no se va */ const pasoP = blando(clamp((T - L.tc) / 800, 0, 1));
   const fo = g.createLinearGradient(0, y, 0, y + Hp); fo.addColorStop(0, E.f0); fo.addColorStop(1, E.f1); g.fillStyle = fo; g.fillRect(0, y, W, Hp); g.save(); g.beginPath(); g.rect(0, y, W, H); g.clip();
   /* pentagrama: Mi4 Sol4 Si4 Re5 Fa5 */
   const yp = s => y + Hp - pie - (s - L.lo) * q; g.lineWidth = ch ? 1.2 : 2; g.strokeStyle = E.pe; g.beginPath(); for (const s of [37, 39, 41, 43, 45]) { g.moveTo(0, yp(s)); g.lineTo(W, yp(s)) } g.stroke(); clave(ch ? 20 : 50, yp(39), q * 1.02, L.oct);
@@ -212,7 +212,7 @@ function lane(L, y, H, ley, t, T, junta) {
   if (ley && L.bl && L.bl.length) {
     const pg = L.bl, i = Math.max(0, cual(L.bl, t) < 0 ? pg.length - 1 : cual(L.bl, t));
     const b = y + Hp, mit = (ley - 26) / 2, fila = mit / (L.nr || 2); L.pone = L.pone || [-1, -1];
-    for (const m of [0, 1]) { const quiere = i % 2 === m ? i : i + 1; if (L.pone[m] !== quiere) { L.pone[m] = quiere; L["tm" + m] = T + (i % 2 === m ? 0 : 350) } }
+    for (const m of [0, 1]) { const quiere = i % 2 === m ? i : pg[i + 1] ? i + 1 : i - 1; if (L.pone[m] !== quiere) { L.pone[m] = quiere; L["tm" + m] = T + (i % 2 === m ? 0 : 350) } }
     const yb0 = b + 13 + (i % 2) * mit, tf = performance.now(); L.fy = L.fy == null || L.fk !== H ? yb0 : L.fy + (yb0 - L.fy) * (1 - Math.exp((L.ft - tf) / 140)); L.ft = tf; L.fk = H; g.fillStyle = E.noche ? E.cu : E.cu + "aa"; rr(14, L.fy - 1, W - 28, mit - 1, 14); g.fill();
     for (const m of [0, 1]) {
       const o = pg[L.pone[m]]; if (!o) continue; const af = blando(clamp((T - L["tm" + m]) / 650, 0, 1)), va = L.pone[m] === i, y0 = b + 13 + m * mit + (mit - o.r.length * fila) / 2;
