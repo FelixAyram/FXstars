@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from numba import njit
 
+from . import MOVIL
 from .analysis import DT
 from .letras import syllables
 from .textos import norm
@@ -30,6 +31,56 @@ def senales(mel):
     n = len(v) // PASO
     f = np.maximum(np.maximum(o, np.roll(o, 1) * .8), np.roll(o, -1) * .8)
     return f[:n * PASO].reshape(n, PASO).max(1), v[:n * PASO].reshape(n, PASO).mean(1)
+
+
+def _silabas_np(D, B, gan, cv, dur, ispal, d0, w_gap, w_voz, w_pal):
+    """Lo mismo que _silabas, para donde no hay compilador (Android)."""
+    N, T = D.shape[0], D.shape[1] - 1
+    t, tau = np.arange(T + 1), np.arange(1, len(dur) + 1)
+    for i in range(1, N):
+        best = np.full(T + 1, -1e9)
+        arg = np.zeros(T + 1, np.int32)
+        for j, q in enumerate(tau):
+            if q > T:
+                break
+            s = t[:T + 1 - q]                       # comienzo de la sílaba anterior
+            voz = (cv[s + q] - cv[s]) / q
+            p = dur[j]
+            if ispal[i] and q * H > 2 * d0:         # entre palabras puede haber una pausa
+                p = np.maximum(p, -w_gap - 1.2 * np.maximum(0, voz - .35) * q * H)
+            c = D[i - 1][s] + p + w_voz * np.minimum(voz, 1) * (1 if q * H < 3 * d0 else .6)
+            u = best[q:]
+            m = c > u
+            u[m] = c[m]
+            arg[q:][m] = q
+        D[i] = best + gan * (1 + (w_pal if ispal[i] else 0))
+        B[i] = arg
+
+
+@njit(cache=True, nogil=True)
+def _silabas(D, B, gan, cv, dur, ispal, d0, w_gap, w_voz, w_pal):
+    """Mejor comienzo de cada sílaba: D guarda el puntaje y B el largo de la anterior."""
+    N, T = D.shape[0], D.shape[1] - 1
+    for i in range(1, N):
+        for x in range(T + 1):
+            D[i, x] = -1e9
+        for j in range(len(dur)):
+            q = j + 1
+            if q > T:
+                break
+            pausa, k = ispal[i] and q * H > 2 * d0, 1.0 if q * H < 3 * d0 else .6
+            for s in range(T + 1 - q):
+                voz = (cv[s + q] - cv[s]) / q
+                p = dur[j]
+                if pausa:                           # entre palabras puede haber una pausa
+                    p = max(p, -w_gap - 1.2 * max(0.0, voz - .35) * q * H)
+                c = D[i - 1, s] + p + w_voz * min(voz, 1.0) * k
+                if c > D[i, s + q]:
+                    D[i, s + q] = c
+                    B[i, s + q] = q
+        g = 1 + (w_pal if ispal[i] else 0.0)
+        for x in range(T + 1):
+            D[i, x] += gan[x] * g
 
 
 def verso(silabas, ini, fin, O, V, prev=None, libre=.45, o=OPC):
@@ -60,24 +111,7 @@ def verso(silabas, ini, fin, O, V, prev=None, libre=.45, o=OPC):
     gan = o["w_on"] * on
     D[0] = -.5 * ((a0 + t) * H - ini) ** 2 / o["sig_ini"] ** 2 + 1.5 * gan + o["w_voz"] * (vo - .5)
     # costo de un tramo de largo tau que termina en t: voz al principio, y si es largo sin voz cuenta como respiro
-    for i in range(1, N):
-        best = np.full(T + 1, -1e9)
-        arg = np.zeros(T + 1, np.int32)
-        for j, q in enumerate(tau):
-            if q > T:
-                break
-            s = t[:T + 1 - q]                       # comienzo de la sílaba anterior
-            voz = (cv[s + q] - cv[s]) / q
-            p = dur[j]
-            if ispal[i] and q * H > 2 * d0:         # entre palabras puede haber una pausa
-                p = np.maximum(p, -o["w_gap"] - 1.2 * np.maximum(0, voz - .35) * q * H)
-            c = D[i - 1][s] + p + o["w_voz"] * np.minimum(voz, 1) * (1 if q * H < 3 * d0 else .6)
-            u = best[q:]
-            m = c > u
-            u[m] = c[m]
-            arg[q:][m] = q
-        D[i] = best + gan * (1 + (o["w_pal"] if ispal[i] else 0))
-        B[i] = arg
+    (_silabas_np if MOVIL else _silabas)(D, B, gan, cv, dur, ispal, d0, o["w_gap"], o["w_voz"], o["w_pal"])
     # la última sílaba necesita lugar y voz
     q = max(1, int(d0 / H))
     fv = np.array([(cv[min(T + 1, x + q)] - cv[x]) / q for x in range(T + 1)])
@@ -541,3 +575,11 @@ def ubica_todas(cands, mel, dur):
             return [c] + [o for o in cands if o is not c], S
     U = {k: u[0] for k, u in S.items()}
     return orden(cands, U, mel, acuerdo(cands, corr)), S
+
+
+def lista(mel):
+    """Compila lo pesado con una letra inventada, para que la primera canción no espere."""
+    L = [dict(s=1.0 + 2 * k, e=2.6 + 2 * k, words=[[1.0 + 2 * k + .4 * j, 1.3 + 2 * k + .4 * j, "la "] for j in range(4)]) for k in range(4)]
+    ubica(L, mel, False)
+    elastica(L, mel)
+    pares(_palabras(L), _palabras(L))

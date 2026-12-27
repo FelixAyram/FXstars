@@ -67,11 +67,11 @@ def motor():
         shutil.copy2(d[0], os.path.join(os.path.dirname(sys.executable), "msvcp140.dll"))
     import types
     import numpy as np
-    from app import analysis, calibrar, engine, servidor
+    from app import analysis, calibrar, engine, servidor, sincro
     del calibrar, servidor
     x = np.random.default_rng(0).normal(0, .05, (16000 * 12, 2)).astype(np.float32)
     analysis.melody(x, [(2, 4), (5, 7)])
-    analysis.melody(x, None)
+    sincro.lista(analysis.melody(x, None))
     pipe = types.SimpleNamespace(send=lambda m: None)
     engine.Engine(pipe).warm()
 

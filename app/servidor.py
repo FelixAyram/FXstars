@@ -275,9 +275,12 @@ class App:
             self.pend[vid] = asyncio.ensure_future(go())
         return await asyncio.shield(self.pend[vid])
 
+    def paso(self, txt):
+        print(f"[{time.time() - self.t0:.1f}] {txt}", flush=True)
+
     def step(self, key, txt, done=False, bad=False):
-        if MOVIL and "%" not in txt:
-            print(f"[{time.time() - self.t0:.1f}] {txt}", flush=True)
+        if "%" not in txt:
+            self.paso(txt)
         self.cast(dict(ev="prep", k=key, txt=txt, done=done, bad=bad))
 
     async def prepare(self, req):
@@ -366,6 +369,7 @@ class App:
         self.step("voz", "Midiendo la melodía del cantante…")
 
         lyr, log = await t_lyr if t_lyr else ([], {})      # la letra guía la medición de la melodía
+        self.paso("llegó la letra")
         ws = cancion.word_spans(lyr, song["dur"])
 
         def measure():
@@ -386,17 +390,18 @@ class App:
             except Exception:
                 traceback.print_exc()
         gain = await run(lambda: an.loudness_gain(np.memmap(a48, np.float32, "r").reshape(-1, 2)))
+        self.paso("volumen medido")
         mel = await run(measure)
         ktask = None
         if not os.path.exists(ins + ".ok") or not os.path.exists(ins):
             with open(ins, "wb") as fh:
                 fh.truncate(os.path.getsize(a48))
-            ktask = asyncio.ensure_future(run(karaoke))   # va 40 veces más rápido que la canción
-        song["ktask"] = ktask
+            ktask = True
         song["key"] = cancion.song_key(mel)
         song["mono"] = float(mel["width"]) < .004
         self.step("voz", "Melodía medida", True)
         charts = await t_us
+        self.paso("llegó la partitura")
         for i, c in enumerate(lyr):
             c["id"] = f"{c['source']}{i}"
         song.update(lyrics=lyr, log=log, mel=mel, charts=[], ms=saved["ms"] or 0, a48=a48, ins=ins, gain=gain)
@@ -432,6 +437,9 @@ class App:
         self.key = 0
         self.choose(saved["lyr"][3:] if (saved["lyr"] or "").startswith("v2:") else None)
         w = self.wait("loaded")
+        self.paso("letra ubicada")
+        # recién ahora: antes le sacaba procesador a la letra. Va 40 veces más rápido que la canción, así que llega primero
+        song["ktask"] = asyncio.ensure_future(run(karaoke)) if ktask else None
         self.eng("load", orig=a48, inst=ins, gain=gain)
         await asyncio.wait_for(w, 90)            # la primera vez después de actualizar el motor se está preparando
         self.apply_voice()
@@ -1340,8 +1348,10 @@ class App:
         def warm():                      # deja listo lo pesado para que la primera canción arranque rápido
             import yt_dlp  # noqa: F401
             from yt_dlp.extractor import youtube  # noqa: F401
-            m = an.melody(np.random.default_rng(0).standard_normal((32000, 2)).astype(np.float32) * .1)
+            m = an.melody(np.random.default_rng(0).standard_normal((160000, 2)).astype(np.float32) * .1)
             cancion.song_key(m)
+            if not MOVIL:
+                sincro.lista(m)
             if MOVIL:
                 print(f"precarga lista en {time.time() - self.t0:.1f} s; JavaScript: {yt.js()}", flush=True)
             try:
