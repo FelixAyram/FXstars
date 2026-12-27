@@ -129,7 +129,7 @@ class App:
 
     def silabas(self, s):
         """Rap: prepara cómo suena la letra en el disco, para saber si se la dice bien y a tiempo."""
-        if MOVIL or not any(p.rapea for p in self.game.p):
+        if MOVIL or not self.game or not any(p.rapea for p in self.game.p):
             return
         if "disco" in s:
             for p in self.game.p:
@@ -147,7 +147,7 @@ class App:
                     await s["ktask"]
                 f = lambda: silabas_disco(*(np.memmap(s[k], np.float32, "r").reshape(-1, 2) for k in ("a48", "ins")))
                 s["disco"] = await self.loop.run_in_executor(self.pool, f)
-                if self.song is s:
+                if self.song is s and self.game:
                     for p in self.game.p:
                         p.disco = s["disco"]
             except Exception:                    # sin esto el rap puntúa como siempre
@@ -352,7 +352,7 @@ class App:
                     os.makedirs(d, exist_ok=True)
             artist, title = textos.split_artist(inf.get("title") or "", inf.get("channel") or "")
             if inf.get("track") and inf.get("artist"):
-                artist, title = inf["artist"].split(",")[0], inf["track"]
+                artist, title = inf["artist"].split(",")[0], textos.clean_title(inf["track"]) or inf["track"]
             elif not req.get("title"):
                 try:
                     r = await asyncio.wait_for(letras.catalogo(self.http, inf.get("title") or "", inf.get("channel") or "", inf["duration"] or 0), 2)
@@ -424,6 +424,7 @@ class App:
             except Exception:
                 traceback.print_exc()
         gain = await run(lambda: an.loudness_gain(np.memmap(a48, np.float32, "r").reshape(-1, 2)))
+        song["eses"] = await run(lambda: sincro.eses(np.memmap(a48, np.float32, "r").reshape(-1, 2)))
         self.paso("volumen medido")
         mel = await run(measure)
         ktask = None
@@ -634,7 +635,10 @@ class App:
         if k not in s["arb"]:                           # donde no coincide con las otras fuentes decide la voz grabada
             L, off = s["sinc"].get(k) or sincro.ubica(pick["lines"], s["mel"], pick["sync"] == "word", None)
             otras = [s["sinc"][c["id"]][0] for c in s["lyrics"] if c["id"] != k and c["id"] in s["sinc"]]
-            s["arb"][k] = (L, off) if L and L[0].get("el") else (sincro.corre(L, sincro.arbitra(L, otras, s["mel"])), off)
+            if not (L and L[0].get("el")):
+                L = sincro.corre(L, sincro.arbitra(L, otras, s["mel"]))
+            L = sincro.sin_cola(L, pick["lines"], pick.get("dur"), s["dur"], s["mel"])
+            s["arb"][k] = (sincro.corre(L, np.full(len(L), sincro.afina(L, s.get("eses")))), off)
         return s["arb"][k]
 
     def marcada(self, sid, mel, dur):
@@ -709,6 +713,7 @@ class App:
         if s["lines"]:
             s["lines"] = cancion.habladas(s["lines"], s["mel"], s["auto"])
         s["nopitch"] = not any(n.get("p") is not None for l in s["lines"] for n in l["notes"])
+        s["av"] = 0 if str(s["id"]).startswith("ej_") or s["sel"] == "propia" else round(sincro.adelanto(s["lines"], s.get("eses")), 3)
         self.build()
 
     def jugadores(self):
@@ -797,7 +802,7 @@ class App:
     def song_msg(self):
         s = self.song
         return dict(ev="ready", song={k: s[k] for k in ("id", "title", "artist", "thumb", "dur", "src", "sel", "auto", "ms", "mono", "nopitch", "cuts", "partes")}, jug=self.jugadores(), metas=s["metas"], competi=s["competi"], rival=s.get("rival"),
-                    auto_off=s.get("auto_off", 0), key=self.key, songkey=s["key"], log=s["log"], lines=s["final"],
+                    auto_off=s.get("auto_off", 0), av=s.get("av", 0), key=self.key, songkey=s["key"], log=s["log"], lines=s["final"],
                     options=[dict(id=c["id"], name=c["name"], sync="notas") for c in s["charts"]] +
                             [dict(id=c["id"], name=c["name"], sync=c["sync"], n=len(c["lines"])) for c in s["lyrics"]],
                     video=f"/video/{s['id']}?k={self.token}" if self.vfile[0] == s["id"] else None)

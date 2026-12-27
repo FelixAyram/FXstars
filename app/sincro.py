@@ -2,6 +2,8 @@
 de internet suele ser de otra edición del tema. Después, si la fuente solo dice cuándo empieza el verso, busca entre todos
 los repartos posibles el que mejor hace caer las sílabas en los ataques de la voz. Valores elegidos contra partituras humanas."""
 import difflib
+import re
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -516,7 +518,7 @@ def engancha(L, mel):
     t = [w[0] for l in L for w in l["words"]]
     if len(t) < 40:
         return 1.0
-    return _calce(t, 0, O, V) - float(np.mean([_calce(t, s * k, O, V) for k in np.arange(3, 9, .37) for s in (-1, 1)]))
+    return max(_calce(t, o, O, V) for o in (0, .08, .16, .24)) - float(np.mean([_calce(t, s * k, O, V) for k in np.arange(3, 9, .37) for s in (-1, 1)]))
 
 
 def acomoda(L, mel, guia=None, salto=1.6, deriva=.12, letra=.5, lim=12.0):
@@ -575,6 +577,94 @@ def acomoda(L, mel, guia=None, salto=1.6, deriva=.12, letra=.5, lim=12.0):
         i = atras[k, i]
     o[np.abs(o) < .075] = 0                          # menos que eso no se nota y es ruido de la medición
     return o
+
+
+SILBA = re.compile(r"^(s|z|sh|ch|c[eiy]|ts|[さしすせそシスサセソ]|[сшщчцз])")
+ESES = np.arange(-60, 61)                            # corrimientos que se prueban, de a 10 ms
+
+
+def eses(a48):
+    """Dónde arranca cada soplido agudo («s», «sh», «ch») de la voz, cada 10 ms. La guitarra, el piano y el bajo no soplan así,
+    por eso sirve de prueba independiente de dónde empieza de verdad una palabra. a48: (n,2) a 48 kHz."""
+    n = max(20, len(a48) // 480 - 2)
+    w, fr = np.hanning(1024).astype(np.float32), np.fft.rfftfreq(1024, 1 / 48000)
+    k = (fr > 4500) & (fr < 11000)
+    E = np.zeros((2, n))
+    for a in range(0, n, 2000):
+        b = min(n, a + 2000)
+        s = np.pad(np.asarray(a48[a * 480:b * 480 + 1024], np.float32), ((0, 1024), (0, 0)))
+        for q, y in enumerate((s.mean(1), (s[:, 0] - s[:, 1]) / 2)):
+            v = np.lib.stride_tricks.sliding_window_view(y, 1024)[::480][:b - a]
+            E[q, a:b] = (np.abs(np.fft.rfft(v * w, axis=1)[:, k]) ** 2).sum(1)
+    c = np.log(np.maximum(E[0] - E[1], .03 * E[0]) + 1e-7 * E[0].max() + 1e-12)          # la voz va al centro de la mezcla
+    m = np.array([np.median(c[max(0, i - 60):i + 61]) for i in range(0, n, 10)])
+    c = np.clip(c - np.interp(np.arange(n), np.arange(len(m)) * 10, m), 0, 4)
+    t, i = np.concatenate([[0], np.cumsum(c)]), np.arange(n)
+    f = lambda a, b: (t[np.clip(i + b, 0, n)] - t[np.clip(i + a, 0, n)]) / 9
+    return np.maximum(0, f(0, 9) - f(-9, 0)).astype(np.float32)
+
+
+def _sopla(w):
+    w = "".join(c for c in unicodedata.normalize("NFKD", w.lower()) if not unicodedata.combining(c))
+    return bool(SILBA.match(re.sub(r"^[^\w]+", "", w)))
+
+
+def _por_eses(ts, F):
+    """(corrimiento en segundos, qué tan nítido es)"""
+    if len(ts) < 3:
+        return 0.0, 0.0
+    c = np.mean([F[np.clip(int(t * 100) + 4 + ESES, 0, len(F) - 1)] for t in ts], 0)
+    c = np.convolve(np.pad(c, 3, "edge"), np.ones(7) / 7, "valid")
+    i = int(c.argmax())
+    x = c[np.abs(ESES - ESES[i]) > 15]
+    return ESES[i] / 100, float((c[i] - x.mean()) / (x.std() + 1e-6))
+
+
+NOTA = -.12                                          # la nota arranca en la vocal: la «s» de antes suena este rato antes
+
+
+def soplidos(ts, F):
+    """Cuánto antes (−) o después (+) de estos comienzos suena la «s» de verdad, en segundos. None si no está claro."""
+    if F is None or len(ts) < 5:
+        return None
+    (d, z), (d1, z1), (d2, z2) = _por_eses(ts, F), _por_eses(ts[::2], F), _por_eses(ts[1::2], F)
+    firme = z >= 6 or z >= 3.5 and min(z1, z2) > 2 and abs(d1 - d2) <= .07 and abs(d - d1) <= .07
+    return d if firme and abs(d) <= .45 else None
+
+
+def afina(L, F):
+    """Corrimiento (s) para una letra que quedó enganchada a un instrumento y no a la voz. Si está bien, 0."""
+    d = soplidos([w[0] for l in L for w in l["words"] if _sopla(w[2])], F)
+    return d - NOTA if d is not None and abs(d - NOTA) > .06 else 0.0
+
+
+def adelanto(lines, F):
+    """Cuánto antes que la nota hay que pintar la palabra, para que se pinte cuando empieza a sonar y no cuando llega la vocal."""
+    ts, p = [], " "
+    for l in lines:
+        for n in l["notes"]:
+            x = n.get("x") or ""
+            if (p.endswith(" ") or x.startswith(" ") or n is l["notes"][0]) and "~" not in x and _sopla(x.strip()):
+                ts.append(n["s"])
+            p = x
+    d = soplidos(ts, F)
+    return .08 if d is None else float(np.clip(-d - .04, 0, .25))
+
+
+def sin_cola(L, orig, dur_letra, dur, mel):
+    """Si el video es una toma más corta que la letra, puede quedar un verso suelto al final sobre la música de cierre: la letra
+    seguía, había lugar para seguirla, y sin embargo nadie canta lo que viene."""
+    if not dur_letra or dur > .9 * dur_letra or len(L) < 8 or len(orig) - len(L) < 3:
+        return L
+    O, V = senales(mel)
+    c = [_calce([w[0] for w in l["words"]], 0, O, V) for l in L]
+    tx = lambda l: "".join(w[2] for w in l["words"]).strip()
+    while len(L) > 6 and dur - L[-1]["e"] > 3 and c[len(L) - 1] < .8 * np.median(c):
+        k = max((i for i, l in enumerate(orig) if tx(l) == tx(L[-1])), default=len(orig))
+        if k + 1 >= len(orig) or orig[k + 1]["s"] - orig[k]["e"] > 1.5:
+            break
+        L = L[:-1]
+    return L
 
 
 def corre(L, d):

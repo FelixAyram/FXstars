@@ -4,7 +4,7 @@ import unicodedata
 
 _JUNK = re.compile(
     r"[\(\[\{【][^\)\]\}】]*(official|oficial|video|v[ií]deo|audio|lyric|letra|hd|4k|hq|remaster|visuali[sz]er|clip|mv|m/v|"
-    r"karaoke|instrumental|live|en vivo|sub|explicit|prod|color coded|ao vivo|cover art|full album|20\d\d|19\d\d)[^\)\]\}】]*[\)\]\}】]", re.I)
+    r"\btake \d+|out-?take|alternate|movie master|\bmono\b|karaoke|instrumental|live|en vivo|sub|explicit|prod|color coded|ao vivo|cover art|full album|20\d\d|19\d\d)[^\)\]\}】]*[\)\]\}】]", re.I)
 _TAIL = re.compile(r"\s*[-|]?\s*\b(official|oficial)\s*(music|lyric|hd|4k)?\s*(video|audio|clip|visuali[sz]er)?.*$|"
                    r"\s+\b(video ?clip|lyrics?|letra|con letra|audio|hd|hq|4k|remastered)\b.*$", re.I)
 

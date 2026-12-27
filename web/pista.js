@@ -210,13 +210,13 @@ function lane(L, y, H, ley, t, T, junta) {
   }
   /* la letra: dos bloques quietos. Se canta uno mientras el otro ya muestra lo que viene */
   if (ley && L.bl && L.bl.length) {
-    const pg = L.bl, i = Math.max(0, cual(L.bl, t) < 0 ? pg.length - 1 : cual(L.bl, t));
+    const tl = t + (song.av || 0), pg = L.bl, i = Math.max(0, cual(L.bl, tl) < 0 ? pg.length - 1 : cual(L.bl, tl));      // la palabra empieza antes que su nota: la consonante no tiene altura
     const b = y + Hp, mit = (ley - 26) / 2, fila = mit / (L.nr || 2); L.pone = L.pone || [-1, -1];
     for (const m of [0, 1]) { const quiere = i % 2 === m ? i : pg[i + 1] ? i + 1 : i - 1; if (L.pone[m] !== quiere) { L.pone[m] = quiere; L["tm" + m] = T + (i % 2 === m ? 0 : 350) } }
     const yb0 = b + 13 + (i % 2) * mit, tf = performance.now(); L.fy = L.fy == null || L.fk !== H ? yb0 : L.fy + (yb0 - L.fy) * (1 - Math.exp((L.ft - tf) / 140)); L.ft = tf; L.fk = H; g.fillStyle = E.noche ? E.cu : E.cu + "aa"; rr(14, L.fy - 1, W - 28, mit - 1, 14); g.fill();
     for (const m of [0, 1]) {
       const o = pg[L.pone[m]]; if (!o) continue; const af = blando(clamp((T - L["tm" + m]) / 650, 0, 1)), va = L.pone[m] === i, y0 = b + 13 + m * mit + (mit - o.r.length * fila) / 2;
-      o.r.forEach((q, j) => { const yy = y0 + fila * (j + .5) + q.f * .35, an = q.an * q.f, xl = W / 2 - an / 2, lleno = pintado(q, t) * q.f, dq = deQuien(q.l); g.globalAlpha = af * (va ? 1 : .82); g.textAlign = "left"; g.font = ARIAL(q.f, 600);
+      o.r.forEach((q, j) => { const yy = y0 + fila * (j + .5) + q.f * .35, an = q.an * q.f, xl = W / 2 - an / 2, lleno = pintado(q, tl) * q.f, dq = deQuien(q.l); g.globalAlpha = af * (va ? 1 : .82); g.textAlign = "left"; g.font = ARIAL(q.f, 600);
         g.fillStyle = E.le; g.fillText(q.tx, xl, yy);
         if (lleno > 0) { g.save(); g.beginPath(); g.rect(xl - 4, yy - q.f, lleno + (lleno >= an - .5 ? 8 : 4), q.f * 1.4); g.clip(); g.fillStyle = CE; g.fillText(q.tx, xl, yy); g.restore() }
         if (dq >= 0) { const im = CHIBI.img(CHIBI.de(pj(dq)), "canta"), al = q.f * 1.5; g.fillStyle = cj(dq); rr(xl - 13 - q.f * 1.2, yy - q.f * .95, q.f * 1.25, q.f * 1.25, q.f * .4); g.fill(); im.complete && im.naturalWidth && g.drawImage(im, 0, 10, 288, 210, xl - 13 - q.f * 1.22, yy - q.f * .95, q.f * 1.3, q.f * .95) } }); g.globalAlpha = 1;
