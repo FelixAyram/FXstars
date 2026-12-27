@@ -170,3 +170,5 @@ body:not(.noche) #top{background:linear-gradient(var(--pl),transparent)}body:not
 .n-romance.e-noche #res,.n-romance.e-noche #prep{background-image:linear-gradient(#210d16d9,#210d16e6),url(fondos/romance.webp)}
 .n-jardin.e-noche #res,.n-jardin.e-noche #prep{background-image:linear-gradient(#0f2019d9,#0f2019e6),url(fondos/jardin.webp)}
 #cal{z-index:70}
+.card .im b{bottom:auto}@media(max-width:760px){#q{font-size:20px;padding:.55em .8em}}
+@media(max-width:760px){.eligeins{flex-wrap:nowrap;gap:8px}.eligeins button{flex:1;min-width:0;padding:2px 8px 2px 4px;font-size:16px;gap:4px}.eligeins .chibi{width:46px!important}}

@@ -90,7 +90,7 @@ class Store:
                 try:
                     os.replace(t, self.f)
                     break
-                except PermissionError as e:
+                except OSError as e:
                     if i == 5:
                         print("no pude guardar los ajustes:", repr(e), flush=True)
                     time.sleep(.05)

@@ -85,3 +85,4 @@ c=min(c,1.);c.rgb=min(c.rgb,vec3(c.a));gl_FragColor=c;}`;
 /* las tarjetas se inclinan hacia el puntero y les corre un brillo */
 if (!MOV) document.addEventListener("pointermove", e => { const b = e.target.closest && e.target.closest(".poster,.carp,.card,.niv button"); if (tarj.b && tarj.b !== b) { tarj.b.style.removeProperty("--rx"); tarj.b.style.removeProperty("--ry") } tarj.b = b; if (!b) return; const r = b.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height; b.style.setProperty("--rx", (.5 - y) * 13 + "deg"); b.style.setProperty("--ry", (x - .5) * 13 + "deg"); b.style.setProperty("--mx", x * 100 + "%"); b.style.setProperty("--my", y * 100 + "%") }, { passive: true });
 function tarj() { }
+if (innerWidth < 760) $("#q").placeholder = "Tema o artista";
