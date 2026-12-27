@@ -70,7 +70,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {api: 34, arch: x86_64, que: completa, img: default}
+          - {api: 34, arch: x86_64, que: completa, img: google_apis}
           - {api: 35, arch: x86_64, que: completa, img: default}
           - {api: 30, arch: x86_64, que: actualiza, img: default}
           - {api: 26, arch: x86, que: arranque, img: google_apis}
