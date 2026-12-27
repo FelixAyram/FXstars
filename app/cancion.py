@@ -31,130 +31,112 @@ def from_lyrics(lines, mel, off=0.0):
                 notes[i - 1]["e"] = min(notes[i - 1]["e"], max(notes[i]["s"], notes[i - 1]["s"] + .05))
             out.append(dict(s=notes[0]["s"], e=notes[-1]["e"], who=ln["who"], notes=notes))
     fold_octaves(out)
-    smooth(out, mel)
-    aplanar(out)
-    alternatives(out, mel)
+    afinar(out, mel)
+    unir(out)
+    recortar(out, mel)
+    dudosas(out, mel)
     golden(out)
     return out
 
 
-CORTA = .17
+ESCALAS = [np.isin(np.arange(12), x) for x in ([0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 8, 10, 11])]
+CORTA = .13
 
 
-def smooth(lines, mel):
-    """Notas prolijas, como en una partitura: a la altura del semitono (según la afinación
-    del tema) y sin escaloncitos entre notas vecinas."""
+def afinar(lines, mel):
+    """Una nota de la escala por sílaba, como en una partitura: el camino que mejor junta lo que
+    se midió, la tonalidad del tema y saltos cantables. Conserva cada subida y bajada."""
     ns = [n for l in lines for n in l["notes"] if n["p"] is not None]
     if not ns:
         return
+    P, V, Q = mel["pitch"], mel["voiced"], mel["chroma"]
     p, w = np.array([n["p"] for n in ns]), np.array([n["e"] - n["s"] for n in ns])
     tun = float(np.angle((w * np.exp(2j * np.pi * p)).sum()) / 2 / np.pi)
+    h = np.zeros(12)
+    np.add.at(h, np.round(p - tun).astype(int) % 12, w)
+    c = Q.sum(0)
+    h = h / h.max() + .3 * c / (c.max() + 1e-9)
+    _, k, j = max(((h * np.roll(E, k)).sum(), k, j) for j, E in enumerate(ESCALAS) for k in range(12))
+    esc = np.roll(ESCALAS[j], k)
+    C, K = [], []
     for n in ns:
-        n["p"] = float(round(n["p"] - tun))
+        a = min(int(n["s"] / DT), len(P) - 1)
+        b = max(a + 1, int(n["e"] / DT))
+        r = int(round(n["p"] - tun))
+        q = P[a:b] - tun
+        q = np.where(np.abs(q - r) > 7, r + (q - r + 6) % 12 - 6, q)
+        ks, v = r + np.arange(-4, 5), V[a:b] + .02
+        d = np.minimum(np.abs(q[None] - ks[:, None]), 3)
+        C.append((d * v).sum(1) / v.sum() - .3 * Q[a:b].mean(0)[ks % 12] + .35 * ~esc[ks % 12])
+        K.append(ks)
+    best, back = C[0], []
+    for i in range(1, len(ns)):
+        sal = .08 * np.maximum(0, np.abs(K[i][:, None] - K[i - 1][None]) - 4)
+        t = best[None] + sal * (1 if ns[i]["s"] - ns[i - 1]["e"] < .5 else .3)
+        back.append(t.argmin(1))
+        best = t.min(1) + C[i]
+    i = [int(best.argmin())]
+    for b in reversed(back):
+        i.append(int(b[i[-1]]))
+    for n, x, ks in zip(ns, i[::-1], K):
+        n["p"] = round(float(ks[x]) + tun, 2)
+
+
+def unir(lines):
+    """Dentro de una palabra: junta pedazos con la misma nota y los adornos demasiado cortos para verse."""
     for l in lines:
-        q = [n for n in l["notes"] if n["p"] is not None]
-        for a, b, c in zip(q, q[1:], q[2:]):               # nota corta que se aparta un semitono y vuelve
-            if a["p"] == c["p"] and abs(b["p"] - a["p"]) == 1 and b["e"] - b["s"] < .3:
-                b["p"] = a["p"]
-        r = []
-        for n in l["notes"]:                               # misma palabra, misma nota: una sola barra
-            if r and n["x"].strip() == "~" and n["p"] == r[-1]["p"] and n["s"] - r[-1]["e"] < .12:
-                r[-1]["e"] = n["e"]
-                if n["x"].endswith(" ") and not r[-1]["x"].endswith(" "):
-                    r[-1]["x"] += " "
-            else:
-                r.append(n)
-        # adornos cortos dentro de una palabra: se suman a la nota vecina más parecida
+        r = l["notes"]
         while True:
             c = []
-            for i, n in enumerate(r):
-                d = n["e"] - n["s"]
-                for j in (i - 1, i + 1):
-                    if 0 <= j < len(r) and n["p"] is not None and r[j]["p"] is not None:
-                        k = max(i, j)
-                        h = abs(n["p"] - r[j]["p"])
-                        if r[k]["x"].strip() == "~" and r[k]["s"] - r[k - 1]["e"] < .12 and d <= r[j]["e"] - r[j]["s"] \
-                                and (d < CORTA or h <= 2 and d < CORTA * 1.6):
-                            c.append((h, d, i, j))
+            for k in range(1, len(r)):
+                a, b = r[k - 1], r[k]
+                if b["x"].strip() == "~" and a["p"] is not None and b["p"] is not None and b["s"] - a["e"] < .12:
+                    d = min(a["e"] - a["s"], b["e"] - b["s"])
+                    if a["p"] == b["p"] or d < CORTA:
+                        c.append((0 if a["p"] == b["p"] else d, k))
             if not c:
                 break
-            _, _, i, j = min(c)
-            a, b = r[min(i, j)], r[max(i, j)]
-            a["p"], a["e"] = r[j]["p"], b["e"]
+            k = min(c)[1]
+            a, b = r[k - 1], r[k]
+            if b["e"] - b["s"] > a["e"] - a["s"]:
+                a["p"] = b["p"]
+            a["e"] = b["e"]
             if b["x"].endswith(" ") and not a["x"].endswith(" "):
                 a["x"] += " "
-            r.remove(b)
-        l["notes"] = r
-    for n in [n for l in lines for n in l["notes"] if n["p"] is not None]:
-        n["p"] = round(n["p"] + tun, 2)
+            r.pop(k)
 
 
-CAMBIO = .45
-
-
-def aplanar(lines):
-    """Escalones simples: cada verso queda en pocos niveles, el promedio de lo que canta la voz ahí.
-    Solo hay escalón si vale la pena (nota larga o salto grande). La melodía fina queda en "f":
-    el puntaje también la acepta y el autotune la sigue."""
-    for l in lines:
-        q = [n for n in l["notes"] if n["p"] is not None]
-        if not q:
-            continue
-        ps = np.array([n["p"] for n in q])
-        d = np.array([n["e"] - n["s"] for n in q])
-        lv = np.unique(np.concatenate([ps, ps[:-1] / 2 + ps[1:] / 2]).round(1)) if len(ps) > 1 else ps
-        C = d[:, None] * np.minimum(np.abs(ps[:, None] - lv[None]), 5)
-        best, back = C[0].copy(), []
-        for i in range(1, len(q)):
-            j = int(best.argmin())
-            gap = q[i]["s"] - q[i - 1]["e"]
-            pen = CAMBIO * (1.7 if q[i]["x"].strip() == "~" else .4 if gap > .35 else 1)
-            sw = best[j] + pen + .02 * np.abs(lv - lv[j])
-            back.append(np.where(sw < best, j, np.arange(len(lv))))
-            best = np.minimum(sw, best) + C[i]
-        k = [int(best.argmin())]
-        for b in reversed(back):
-            k.append(int(b[k[-1]]))
-        k.reverse()
-        i = 0
-        while i < len(q):                                   # nivel final: promedio pesado por duración
-            j = i
-            while j < len(q) and k[j] == k[i]:
-                j += 1
-            m = float(np.clip((ps[i:j] * d[i:j]).sum() / d[i:j].sum(), lv[k[i]] - .8, lv[k[i]] + .8))
-            for n in q[i:j]:
-                n["f"] = [[n["s"], n["e"], n["p"]]]
-                n["p"] = round(m, 1)
-            i = j
-        r = []
-        for n in l["notes"]:                                # una sola barra por palabra y nivel
-            if r and n["x"].strip() == "~" and n["p"] is not None and n["p"] == r[-1]["p"] and n["s"] - r[-1]["e"] < .15:
-                r[-1]["e"] = n["e"]
-                r[-1]["f"] += n["f"]
-                if n["x"].endswith(" ") and not r[-1]["x"].endswith(" "):
-                    r[-1]["x"] += " "
-            else:
-                r.append(n)
-        l["notes"] = r
-
-
-def alternatives(lines, mel):
-    """Si en la grabación suena casi igual de fuerte otra nota, también se acepta."""
-    C = mel["chroma"]
+def recortar(lines, mel):
+    """La nota termina donde la voz deja de oírse, no donde empieza la palabra siguiente."""
+    v = np.convolve(np.clip(mel["vocal"], 0, 1) * (.35 + .65 * mel["voiced"]), np.ones(5) / 5, "same")
     for l in lines:
         for n in l["notes"]:
-            if n["p"] is None:
-                continue
-            c = C[int(n["s"] / DT):int(n["e"] / DT) + 1]
-            if len(c) < 2:
-                continue
-            c = c.mean(0)
-            pc = int(round(n["p"])) % 12
-            c2 = c.copy()
-            c2[[pc, (pc + 1) % 12, (pc - 1) % 12]] = 0
-            k = int(c2.argmax())
-            if c2[k] > .8 * c[pc]:
-                n["a"] = n["p"] + ((k - n["p"] + 6) % 12) - 6
+            a, b = int(n["s"] / DT), int(n["e"] / DT)
+            x = v[a:b]
+            if len(x) >= 10:
+                k = np.flatnonzero(x > .4 * np.percentile(x, 85))
+                if len(k):
+                    n["e"] = round(min(n["e"], max((a + k[-1] + 3) * DT, n["s"] + .12)), 3)
+
+
+PESOS = np.array([.27, .15, .35, -.13, .2, .05, .38, .87])     # regresión contra 11 partituras humanas
+MEDIA = np.array([.667, .835, .142, .766, -1.021, -.678, .329])
+DESVIO = np.array([.223, .189, .16, .107, 1.451, .864, .279])
+
+
+def dudosas(lines, mel):
+    """Marca con "q" las notas que la medición no puede asegurar: se muestran aparte y puntúan menos."""
+    ns = [n for l in lines for n in l["notes"] if n["p"] is not None]
+    for i, n in enumerate(ns):
+        a = min(int(n["s"] / DT), len(mel["pitch"]) - 1)
+        b = max(a + 2, int(n["e"] / DT))
+        p, c = mel["pitch"][a:b], mel["chroma"][a:b].mean(0)
+        k = int(round(n["p"])) % 12
+        otra = np.delete(c, [k, (k + 1) % 12, (k - 1) % 12]).max()
+        sal = min([abs(n["p"] - ns[j]["p"]) for j in (i - 1, i + 1) if 0 <= j < len(ns)] or [0])
+        x = np.array([mel["voiced"][a:b].mean(), (np.abs((p - n["p"] + 6) % 12 - 6) < .8).mean(), c[k] - otra, c[k], -sal, -p.std(), n["e"] - n["s"]])
+        if 1 / (1 + np.exp(-(np.append((x - MEDIA) / DESVIO, 1) @ PESOS))) < .57:
+            n["q"] = 1
 
 
 MINSTEP, MINLEN = 1.0, 8     # una nota nueva dentro de una palabra: 1 semitono y 160 ms como mínimo
@@ -213,7 +195,7 @@ def fold_octaves(lines):
 
 
 def golden(lines, share=.07):
-    c = sorted((n for l in lines for n in l["notes"] if n["p"] is not None and n["e"] - n["s"] > .35),
+    c = sorted((n for l in lines for n in l["notes"] if n["p"] is not None and not n.get("q") and n["e"] - n["s"] > .35),
                key=lambda n: n["s"] - n["e"])
     tot = sum(n["e"] - n["s"] for l in lines for n in l["notes"]) or 1
     got = 0
@@ -225,7 +207,7 @@ def golden(lines, share=.07):
 
 
 def shift(lines, off):
-    return [dict(l, s=l["s"] + off, e=l["e"] + off, notes=[dict(n, s=round(n["s"] + off, 3), e=round(n["e"] + off, 3), **({"f": [[a + off, b + off, p] for a, b, p in n["f"]]} if n.get("f") else {})) for n in l["notes"]])
+    return [dict(l, s=l["s"] + off, e=l["e"] + off, notes=[dict(n, s=round(n["s"] + off, 3), e=round(n["e"] + off, 3)) for n in l["notes"]])
             for l in lines]
 
 
@@ -256,19 +238,18 @@ def song_key(mel):
     return b[1], b[2]
 
 
-def split_duet(lines, mode):
-    """who final por verso. mode: 'duelo' (todos cantan todo) o 'dueto' (se reparten)."""
-    if mode != "dueto":
+def split_duet(lines, n, partes=True):
+    """Reparte los versos entre n personas (who = 1..n; 0 = todos). Con dos, respeta las partes del dueto si vienen marcadas."""
+    if n < 2:
         return [dict(l, who=0) for l in lines]
-    if any(l["who"] for l in lines):
+    if n == 2 and partes and len({l["who"] for l in lines} & {1, 2}) == 2:
         return lines
-    out, w, last = [], 1, None
-    n = 0
-    for l in lines:                                 # sin partes marcadas: alterna cada 2 versos o en pausas
-        if last is not None and (n >= 2 or l["s"] - last > 4):
-            w, n = 3 - w, 0
-        out.append(dict(l, who=w))
-        n += 1
+    out, w, last, k = [], 0, None, 0
+    for l in lines:                                 # alterna cada 2 versos o en las pausas
+        if last is not None and (k >= 2 or l["s"] - last > 4):
+            w, k = (w + 1) % n, 0
+        out.append(dict(l, who=w + 1))
+        k += 1
         last = l["e"]
     return out
 

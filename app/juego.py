@@ -1,45 +1,95 @@
-"""Puntaje en vivo. 10.000 puntos: 9.000 por notas y 1.000 por versos completos."""
+"""Puntaje en vivo. 10.000 puntos: 9.000 por afinación y 1.000 por versos completos.
 
-TOPE, FINA, CLARA = 1.5, 1.0, .35      # tolerancia máxima con notas medidas, sobre la melodía fina, y claridad mínima
-LEVELS = {                       # tolerancia (semitonos), parte de la nota que hay que cubrir
-    "facil": (2.0, .55), "normal": (1.25, .7), "dificil": (.7, .85)}
-WORDS = [(.95, "¡PERFECTO!"), (.8, "¡Genial!"), (.6, "¡Muy bien!"), (.4, "Bien"), (.2, "Casi…"), (0, "Uh…")]
+Cada nota vale según cuán cerca estuviste: clavada suma todo, cerca suma una parte, lejos no suma.
+La octava es libre (cantá una más abajo si el tema te queda alto), pero el dibujo es fiel: si
+estás abajo de la nota se ve abajo."""
+import numpy as np
+
+CLARA = .35                      # claridad mínima para creerle al detector
+# error (semitonos) que vale todo, error que ya no vale nada, parte de la nota que hay que cubrir, puntos para aprobar
+LEVELS = {
+    "calentar": (.9, 2.0, .6, 3500), "facil": (.65, 1.5, .7, 4000), "normal": (.45, 1.1, .8, 5000),
+    "dificil": (.32, .8, .9, 5500), "experto": (.2, .55, .95, 6000)}
+RANGOS = [(9000, "Leyenda"), (8000, "Superestrella"), (6500, "Estrella"), (5000, "Cantante de gira"),
+          (3500, "Voz del barrio"), (1500, "Cantante de ducha"), (0, "Calentando la garganta")]
 
 
 class Player:
-    def __init__(self, i, lines, level, auto):
-        self.i = i
-        tol, self.need = LEVELS.get(level, LEVELS["normal"])
-        self.tol = min(tol, TOPE) if auto else tol
-        self.tf = min(self.tol, FINA)
-        self.lines = [l for l in lines if l["who"] in (0, i + 1)]
+    def __init__(self, i, lines, level, auto, mic=None, who=None, pid=None):
+        """i: puesto; mic: micrófono que usa; who: parte que le toca (0 = todo)."""
+        self.i, self.mic, self.pid = i, i if mic is None else mic, pid
+        who = i + 1 if who is None else who
+        self.a, self.b, self.need, self.pasa = LEVELS.get(level, LEVELS["normal"])
+        self.lines = [l for l in lines if l["who"] in (0, who)]
         self.notes = []
         for li, l in enumerate(self.lines):
             for n in l["notes"]:
                 if n["t"] == "f":
                     continue
-                w = 2.0 if n["t"] in ("g", "rg") else 1.0
-                self.notes.append([n["s"], n["e"], n.get("p") if n["t"] in ("n", "g") else None, w, li, 0.0, n.get("a"), n.get("f")])
+                w = 2.0 if n["t"] in ("g", "rg") else .5 if n.get("q") else 1.0
+                # [inicio, fin, nota, peso, verso, ganado (s), dudosa, cantado (s), errores, tiempo pasado]
+                self.notes.append([n["s"], n["e"], n.get("p") if n["t"] in ("n", "g") else None, w, li, 0.0, bool(n.get("q")), 0.0, [], 0.0])
         self.total = sum((n[1] - n[0]) * n[3] for n in self.notes) or 1.0
         self.lt = [0.0] * len(self.lines)
-        self.lg = [0.0] * len(self.lines)
         for n in self.notes:
             self.lt[n[4]] += (n[1] - n[0]) * n[3]
         self.nl = sum(1 for t in self.lt if t > 0) or 1
-        self.k = self.li = 0
+        self.reset()
+
+    def reset(self, t=0.0):
+        for n in self.notes:
+            n[5], n[7], n[8], n[9] = 0.0, 0.0, [], 0.0
+        self.lg = [0.0] * len(self.lines)
+        self.k = 0
+        self.kn = next((i for i, n in enumerate(self.notes) if n[1] > t), len(self.notes))      # próxima nota sin calificar
+        self.li = next((i for i, l in enumerate(self.lines) if l["e"] > t), len(self.lines))
         self.last = None
         self.pts = self.bonus = 0.0
         self.combo = self.best = self.gold = self.perfect = 0
+        self.nc = self.nbest = 0                            # racha de notas seguidas
+        self.gr = [0, 0, 0, 0, 0]                           # notas: sin cantar, errada, casi, bien, clavada
         self.near = self.voiced = self.tot = 0.0
-        self.lo, self.hi, self.cents = 999.0, 0.0, []
+        self.lh = (-9.0, None, 0.0, 0.0)                    # último acierto: tiempo, nota, altura, valor
+        self.oct = {}                                       # en qué octava viene cantando
+        self.hist = {}                                      # semitono real de la voz -> [segundos, segundos afinados]
+        self.desv = []                                      # desvíos con signo, para los consejos
         self.held = self.hm = 0.0
-        self.lh = (-9.0, None, 0.0)                         # último acierto: tiempo, nota, altura
+
+    def copiar(self, o):
+        """Sigue con los puntos de otra partida (cambió la letra o el nivel en medio del tema)."""
+        for k in ("pts", "bonus", "combo", "best", "gold", "perfect", "nc", "nbest", "gr", "near", "voiced", "tot", "oct", "hist", "desv"):
+            setattr(self, k, getattr(o, k))
 
     def score(self):
         return int(round(min(9000, self.pts) + self.bonus))
 
+    def toca(self, t):
+        """¿Le toca cantar cerca de este momento? Para repartir un micrófono entre varios."""
+        for j in range(max(0, self.k - 1), len(self.notes)):
+            n = self.notes[j]
+            if n[0] - .15 > t:
+                return False
+            if t < n[1] + .15:
+                return True
+        return False
+
+    def _error(self, midi, p, dt):
+        """Semitonos que faltan (−) o sobran (+) y altura a dibujar, en la octava en que viene cantando."""
+        e = (midi - p + 6) % 12 - 6
+        o = round((midi - e - p) / 12)
+        for k in self.oct:
+            self.oct[k] *= 1 - dt / 6
+        if abs(e) <= self.b:
+            self.oct[o] = self.oct.get(o, 0) + dt
+            return e, p + e
+        if self.oct:                                        # lejos: se muestra dónde está de verdad, no en la octava más cómoda
+            r = midi - 12 * max(self.oct, key=self.oct.get) - p
+            if abs(r) < 13:
+                return r, p + r
+        return e, p + e
+
     def feed(self, t, midi, clar, db, active):
-        """Una medición de la voz. Devuelve (nota dibujada, acierto) para la interfaz."""
+        """Una medición de la voz. Devuelve (nota dibujada, valor 0..1, error o None) para la interfaz."""
         dt = 0.0107 if self.last is None else max(0.0, min(.05, t - self.last))
         self.last = t
         ns = self.notes
@@ -47,51 +97,68 @@ class Player:
             self.k += 1
         n = ns[self.k] if self.k < len(ns) and ns[self.k][0] <= t else None
         sung = active and midi > 0
-        if sung:
-            # rango de voz: solo notas sostenidas, no saltos sueltos del detector
+        firme = False
+        if sung:                                            # solo notas sostenidas, no saltos sueltos del detector
             self.held = self.held + dt if abs(midi - self.hm) < 1 else 0.0
             self.hm += .3 * (midi - self.hm) if self.held else midi - self.hm
-            if self.held > .3 and clar > .6:
-                self.lo, self.hi = min(self.lo, self.hm), max(self.hi, self.hm)
+            firme = self.held > .12 and clar > .6 and 33 < self.hm < 90
+            if firme:
+                h = self.hist.setdefault(int(round(self.hm)), [0.0, 0.0])
+                h[0] += dt
         if n is None:
-            return (midi if sung else 0, 0)
+            if not sung:
+                return 0, 0, None
+            o = max(self.oct, key=self.oct.get) if self.oct else 0
+            return midi - 12 * o, 0, None
         self.tot += dt
-        hit, show = 0, midi if sung else 0
+        n[9] += dt
+        v, show, err = 0.0, midi if sung else 0, None
         if n[2] is None:
-            hit = 1 if active else 0
+            v = 1.0 if active else 0.0
         elif sung:
-            d = (midi - n[2] + 6) % 12 - 6
-            show = n[2] + d
-            if abs(d) <= self.tol:
-                hit = 1
-            elif n[6] is not None:
-                d2 = (midi - n[6] + 6) % 12 - 6
-                if abs(d2) <= self.tol:
-                    hit, show = 1, n[2] + max(-.6, min(.6, d2))
-            c = abs(d)
-            if n[7]:                                        # la melodía fina también vale (±120 ms)
-                df = min([abs((midi - q[2] + 6) % 12 - 6) for q in n[7] if q[0] - .12 <= t <= q[1] + .12] or [9.0])
-                c = min(c, df)
-                if not hit and df <= self.tf:
-                    hit, show = 1, n[2] + max(-.6, min(.6, d))
-            if hit:
-                self.lh = (t, self.k, show)
-                self.cents.append(c * 100 if c <= self.tol else 60)
+            err, show = self._error(midi, n[2], dt)
+            v = max(0.0, min(1.0, (self.b - abs(err)) / (self.b - self.a)))
+            if n[6]:                                        # la app no está segura de esta nota: no castiga
+                v = max(v, .5 if abs(err) < 2.5 else .25)
+            n[8].append(err)
+            if v > 0:
+                self.lh = (t, self.k, show, v)
+            if firme and not n[6]:
+                if v >= .5:
+                    self.hist[int(round(self.hm))][1] += dt
+                if abs(err) < 2.5:
+                    self.desv.append(err)
         elif active and self.lh[1] == self.k and t - self.lh[0] < .14:
-            hit, show = 1, self.lh[2]                       # consonante en medio de la nota: no la corta
-        if sung or hit:
+            show, v = self.lh[2], self.lh[3]                # consonante en medio de la nota: no la corta
+        if sung or v:
             self.voiced += dt
-        if hit:
-            self.near += dt
+            n[7] += dt
+        if v:
+            self.near += dt * v
             dur = n[1] - n[0]
-            g = min(dt / self.need, dur - n[5])
+            g = min(dt * v / self.need, dur - n[5])
             if g > 0:
                 n[5] += g
                 self.pts += 9000 * g * n[3] / self.total
                 self.lg[n[4]] += g * n[3]
                 if n[3] > 1 and n[5] >= dur * .98 > n[5] - g:           # recién completada
                     self.gold += 1
-        return (show, hit)
+        return show, v, err
+
+    def notes_done(self, t):
+        """Notas que terminaron: calificación (0 a 4), desvío con signo y racha."""
+        ev = []
+        while self.kn < len(self.notes) and self.notes[self.kn][1] + .06 < t:
+            n = self.notes[self.kn]
+            r = n[5] / max(.01, n[1] - n[0])
+            d = float(np.median(n[8])) if n[8] else 0.0
+            g = 4 if r >= .9 else 3 if r >= .65 else 2 if r >= .3 else 1 if n[7] > .25 * (n[1] - n[0]) else 0
+            self.gr[g] += 1
+            self.nc = self.nc + 1 if g >= 3 else self.nc if g == 2 else 0
+            self.nbest = max(self.nbest, self.nc)
+            ev.append(dict(pl=self.i, k=self.kn, s=round(n[0], 3), g=g, d=round(d, 1), c=self.nc, o=n[3] > 1, q=n[6]))
+            self.kn += 1
+        return ev
 
     def lines_done(self, t):
         """Versos que terminaron desde la última vez, con su calificación."""
@@ -100,69 +167,65 @@ class Player:
             tt = self.lt[self.li]
             if tt > 0:
                 r = self.lg[self.li] / tt
-                self.bonus += 1000 / self.nl * max(0.0, min(1.0, (r - .2) / .7))
+                self.bonus += 1000 / self.nl * max(0.0, min(1.0, (r - .3) / .6))
                 self.combo = self.combo + 1 if r >= .6 else 0
                 self.best = max(self.best, self.combo)
-                if r >= .95:
+                if r >= .92:
                     self.perfect += 1
-                ev.append(dict(pl=self.i, r=round(r, 2), w=next(w for k, w in WORDS if r >= k), combo=self.combo))
+                a, b = self.lines[self.li]["s"], self.lines[self.li]["e"]
+                es = [e for n in self.notes if n[4] == self.li for e in n[8]]
+                ev.append(dict(pl=self.i, r=round(r, 2), g=6 if r >= .92 else 5 if r >= .78 else 4 if r >= .6 else 3 if r >= .4 else 2 if r >= .2 else 1 if es else 0,
+                               d=round(float(np.median(es)), 1) if es else 0, combo=self.combo, t=round(b - a, 1)))
             self.li += 1
         return ev
 
     def result(self):
-        c = sorted(self.cents)
+        self.notes_done(1e9)
         s = self.score()
+        d = np.array(self.desv) if self.desv else np.zeros(0)
         return dict(score=s, acc=round(100 * self.near / self.tot) if self.tot else 0, combo=self.best, gold=self.gold,
                     golds=sum(1 for n in self.notes if n[3] > 1), perfect=self.perfect, lines=self.nl,
                     sang=round(100 * min(1, self.voiced / self.tot)) if self.tot else 0,
-                    cents=round(c[len(c) // 2]) if c else None,
-                    lo=round(self.lo, 1) if self.hi else None, hi=round(self.hi, 1) if self.hi else None,
-                    stars=min(5, sum(s >= k for k in (1500, 3500, 5500, 7000, 8500))),
-                    rank=next(n for k, n in [(9000, "Leyenda"), (8000, "Superestrella"), (6500, "Estrella"), (5000, "Cantante de gira"),
-                                             (3500, "Voz del barrio"), (1500, "Cantante de ducha"), (0, "Calentando la garganta")] if s >= k))
-
-    def reset(self, t=0.0):
-        self.__init_state(t)
-
-    def __init_state(self, t):
-        self.lh = (-9.0, None, 0.0)
-        for n in self.notes:
-            n[5] = 0.0
-        self.lg = [0.0] * len(self.lines)
-        self.k = 0
-        self.li = next((i for i, l in enumerate(self.lines) if l["e"] > t), len(self.lines))
-        self.last = None
-        self.pts = self.bonus = 0.0
-        self.combo = self.best = self.gold = self.perfect = 0
-        self.near = self.voiced = self.tot = 0.0
-        self.cents = []
+                    cents=round(float(np.median(np.abs(d))) * 100) if len(d) else None,
+                    sesgo=round(float(np.median(d)) * 100) if len(d) > 40 else None,
+                    temblor=round(float(np.percentile(d, 75) - np.percentile(d, 25)) * 50) if len(d) > 40 else None,
+                    notas=self.gr, racha=self.nbest, hist={str(k): [round(x, 2) for x in v] for k, v in sorted(self.hist.items()) if v[0] > .15},
+                    pasa=self.pasa, ok=s >= self.pasa, stars=min(5, sum(s >= k for k in (1500, 3500, 5500, 7000, 8500))),
+                    rank=next(n for k, n in RANGOS if s >= k))
 
 
 class Game:
-    def __init__(self, lines, players, level, auto, gates, bleed=True):
-        self.p = [Player(i, lines, level, auto) if on else None for i, on in enumerate(players)]
-        self.gate = gates
-        self.bleed = bleed
+    """jug: [dict(pid, mic, who)] en orden. Varios pueden compartir micrófono: cada medición va a quien le toca."""
+
+    def __init__(self, lines, jug, level, auto, gates, bleed=True, margen=(-9, -9)):
+        self.p = [Player(i, lines, level, auto, j["mic"], j["who"], j.get("pid")) for i, j in enumerate(jug)]
+        self.gate, self.bleed, self.margen = gates, bleed, list(margen)
         self.db = [-120.0, -120.0]
-        self.midi = [0.0, 0.0]
         self.floor = [-60.0, -60.0]          # ruido de la habitación, medido en vivo
+        self.t = 0.0
 
     def frame(self, f):
+        """f: (micrófono, tiempo, nota, claridad, nivel dB, eco estimado dB)"""
         i, t, midi, clar, db = f[:5]
-        self.db[i], self.midi[i] = db, midi
-        p = self.p[i]
-        if p is None:
+        self.db[i] = db
+        self.t = max(self.t, t) if t > self.t - 1 else t
+        ps = [p for p in self.p if p.mic == i]
+        if not ps:
             return None
         fl = self.floor[i]
-        self.floor[i] = max(-85.0, fl + (.12 * (db - fl) if db < fl else .004))
+        self.floor[i] = min(self.gate[i] + 3, max(-85.0, fl + (.12 * (db - fl) if db < fl else .004)))      # con tope: cantar sin pausas no es ruido
         act = db > max(self.gate[i], self.floor[i] + 9) and (clar > CLARA or db > self.floor[i] + 20)
-        if len(f) > 5 and db < f[5] - 9:         # es la música que vuelve, no una voz
+        if len(f) > 5 and db < f[5] + self.margen[i]:       # es la música que vuelve por el parlante, no una voz
             act = False
         if clar < CLARA:
             midi = 0.0
-        o = 1 - i
         # si el otro canta mucho más fuerte, lo que entra acá es su voz filtrándose
-        if act and self.bleed and self.p[o] is not None and self.db[o] - db > 14:
+        if act and self.bleed and any(p.mic != i for p in self.p) and self.db[1 - i] - db > 14:
             act = False
-        show, hit = p.feed(t, midi, clar, db, act)
-        return [i, round(t, 3), round(show, 2), hit]
+        q = [p for p in ps if p.toca(t)] or ps[:1]
+        for p in ps:
+            if p not in q:
+                p.last = t
+        r = [p.feed(t, midi, clar, db, act) for p in q]
+        show, v, err = max(r, key=lambda x: x[1])
+        return [i, round(t, 3), round(show, 2), round(v, 2), None if err is None else round(err, 1)]
