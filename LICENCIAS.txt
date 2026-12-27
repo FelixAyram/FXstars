@@ -1,4 +1,4 @@
-La versión .exe de Karaoke Fstars incluye estos programas de terceros, sin modificar:
+La versión .exe de FXstars incluye estos programas de terceros, sin modificar:
 
 - FFmpeg (compilación de gyan.dev distribuida por imageio-ffmpeg), GPL v3.
   Programa aparte que la app ejecuta. Código fuente: https://ffmpeg.org y https://www.gyan.dev/ffmpeg/builds/

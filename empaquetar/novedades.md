@@ -21,7 +21,7 @@
 
 - **Avatar** para cada perfil, con pelo, ropa, accesorios y colores.
 - **Rangos**, modo competitivo, torneo contra 26 rivales inventados y ranking mundial opcional.
-- **Modo claro y oscuro**, y varios estilos.
+- **Cinco estilos, cada uno con su versión de día y de noche**: pradera, manuscrito, estanque, romance y jardín.
 - **Tu voz:** qué tipo de voz tenés, dónde afinás mejor y temas que te quedan cómodos.
 - **Melisa**, el hada, responde sobre la app y cambia ajustes si se lo pedís.
 - Y muchas sorpresas escondidas…

@@ -1,4 +1,4 @@
-CANTO DE HADAS (antes, Karaoke Fstars)
+FXSTARS (antes, Karaoke Fstars)
 Doble clic en Karaoke.bat. La primera vez se instala solo (unos minutos) y deja
 un acceso directo con ícono en el escritorio. No hace falta tener Python.
 

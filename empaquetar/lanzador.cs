@@ -8,8 +8,8 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("Canto de Hadas")]
-[assembly: AssemblyProduct("Canto de Hadas")]
+[assembly: AssemblyTitle("FXstars")]
+[assembly: AssemblyProduct("FXstars")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
 static class Lanzador
@@ -19,7 +19,7 @@ static class Lanzador
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int n);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
-    const string Titulo = "Canto de Hadas";
+    const string Titulo = "FXstars";
 
     [STAThread]
     static int Main(string[] args)
@@ -67,7 +67,7 @@ static class Lanzador
     {
         public Espera(Process p)
         {
-            Text = "Abriendo Canto de Hadas";
+            Text = "Abriendo FXstars";
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Color.FromArgb(38, 64, 44);
@@ -76,7 +76,7 @@ static class Lanzador
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             var img = new Icon(Icon, 256, 256);
             Controls.Add(new PictureBox { Image = img.ToBitmap(), SizeMode = PictureBoxSizeMode.Zoom, Bounds = new Rectangle((int)(122 * k), (int)(28 * k), (int)(96 * k), (int)(96 * k)) });
-            Controls.Add(new Label { Text = "Canto de Hadas", ForeColor = Color.White, Font = new Font("Segoe UI", 15, FontStyle.Bold), TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(0, (int)(134 * k), ClientSize.Width, (int)(34 * k)) });
+            Controls.Add(new Label { Text = "FXstars", ForeColor = Color.White, Font = new Font("Segoe UI", 15, FontStyle.Bold), TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(0, (int)(134 * k), ClientSize.Width, (int)(34 * k)) });
             Controls.Add(new Label { Text = "Abriendo…", ForeColor = Color.FromArgb(220, 230, 205), Font = new Font("Segoe UI", 10), TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(0, (int)(170 * k), ClientSize.Width, (int)(26 * k)) });
             var t = new System.Windows.Forms.Timer { Interval = 150 };
             t.Tick += delegate

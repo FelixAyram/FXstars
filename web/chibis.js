@@ -77,6 +77,6 @@ const PASEA = (() => {
   let t = 0, quien = 0; const sale = () => {
     clearTimeout(t); t = setTimeout(sale, 26000 + Math.random() * 22000); if (view !== "home" || document.hidden || $("#intro") || $(".paseo") || matchMedia("(prefers-reduced-motion:reduce)").matches) return;
     const k = CHIBI.lista[(quien += 5) % CHIBI.lista.length], e = h("button", { c: "paseo", "aria-label": `${CHIBI.NOM[k]}, mascota`, tabIndex: -1 }, CHIBI.el(k, "normal", "camina", 92)); e.onclick = () => { if (e.querySelector("b")) return; e.classList.add("alto"); e.querySelector("img").src = CHIBI.url(k, uno(["feliz", "amor", "guino"])); e.append(h("b", {}, uno(DICHOS))); SND.pop && SND.pop(); setTimeout(() => { e.classList.remove("alto"); const b = e.querySelector("b"); b && b.remove() }, 3200) };
-    e.addEventListener("animationend", x => x.target === e && e.remove()); document.body.append(e);
+    e.addEventListener("animationend", x => x.target === e && e.remove()); $("#home").append(e);
   }; t = setTimeout(sale, 14000); return { sale };
 })();

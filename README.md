@@ -66,7 +66,7 @@ Mientras cantás: `Esc` pausa, `S` salta la parte sin letra, `C` controles, `F` 
 - **Afinar:** afinador de voz, seis instrumentos, 156 acordes para escuchar y cantar, examen nota por nota y un juego de oído.
 - **Tocar:** la letra con los acordes arriba, los dibujos para ukelele o guitarra, rasgueo, arpegio y punteo con tablatura, en fácil, medio o difícil. La app saca los acordes escuchando la canción (puede equivocarse), reconoce compases de a cuatro y de a tres, y escucha si te salió. También podés pegar acordes de internet.
 - **Avatares** que armás para cada perfil, rangos de Bronce a Diamante y más arriba, y un torneo contra rivales inventados.
-- **Modo claro y oscuro**, con varios estilos.
+- **Cinco estilos, cada uno de día y de noche**: pradera, manuscrito, estanque, romance y jardín.
 - **Carpetas** por género y ocasión, tus propias carpetas, duetos y ejercicios para calentar la voz.
 - **Títulos desordenados:** reconoce artista y tema con el catálogo de Deezer, así encuentra la letra aunque el video esté mal nombrado.
 - **Saltos** de las partes sin letra, y de avisos con los datos de SponsorBlock. El puntaje aparece apenas termina la letra.
