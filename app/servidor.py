@@ -296,6 +296,8 @@ class App:
         d = os.path.join(CACHE, sid)
         os.makedirs(d, exist_ok=True)
         os.utime(d)
+        if await self.de_nuevo(sid, req, d, t0):
+            return
         self.step("audio", "Buscando el audio…")
         if loc:
             inf = None
@@ -421,6 +423,11 @@ class App:
                                    [self.partitura(song, c) for c in song["charts"]]))
             except Exception:
                 traceback.print_exc()
+        if lyr and not loc:                          # para repetirla sin esperar
+            self.ya.pop(sid, None)
+            self.ya[sid] = dict(song)
+            while len(self.ya) > 3:
+                self.ya.pop(next(iter(self.ya)))
         self.song = song
         self.key = 0
         self.choose(saved["lyr"][3:] if (saved["lyr"] or "").startswith("v2:") else None)
@@ -432,6 +439,34 @@ class App:
         print(f"listo en {time.time() - t0:.1f}s: {artist} - {title} | {song['src']} | letras {log}", flush=True)
         self.prune(sid)
         del vtask
+
+    ya = {}                                              # últimas canciones preparadas: {id: canción}
+
+    async def de_nuevo(self, sid, req, d, t0):
+        """Un tema recién cantado arranca al toque: ya están la letra, la melodía y el audio."""
+        s = self.ya.get(sid)
+        if not s or req.get("chart") or any(req.get(k) and req[k] != s[k] for k in ("title", "artist")):
+            return False
+        if not (os.path.exists(s["a48"]) and os.path.exists(s["ins"]) and os.path.exists(s["ins"] + ".ok")):
+            return False
+        inf = (self.infos.get(sid) or (0, None))[1] or self.guardado(d)
+        if not inf:
+            return False
+        saved = self.st.offset(sid)
+        s = dict(s, ms=saved["ms"] or 0)
+        self.cast(dict(ev="song", song={k: s[k] for k in ("id", "artist", "title", "thumb", "dur", "local")}))
+        self.step("audio", "Ya la tenía lista", True)
+        asyncio.ensure_future(self.get_video(sid, inf, d, None))
+        self.song = s
+        self.key = 0
+        self.choose(saved["lyr"][3:] if (saved["lyr"] or "").startswith("v2:") else None)
+        w = self.wait("loaded")
+        self.eng("load", orig=s["a48"], inst=s["ins"], gain=s["gain"])
+        await asyncio.wait_for(w, 90)
+        self.apply_voice()
+        self.cast(self.song_msg())
+        print(f"listo de nuevo en {time.time() - t0:.1f}s: {s['artist']} - {s['title']} | {s['src']}", flush=True)
+        return True
 
     async def ejercicio(self, sid):
         """Calentar motores: arma el audio en la PC, a la altura de la voz de quien canta."""
@@ -576,6 +611,8 @@ class App:
             s.update(lines=lines, src=f"{pick['name']} · {'por palabra' if pick['sync'] == 'word' else 'por verso'} · notas medidas", sel=pick["id"], auto_off=round(off, 2))
         else:
             s.update(lines=self.partitura(s, pick), src=pick["name"], sel=pick["id"], auto=False, auto_off=pick["off"])
+        if s["lines"]:
+            s["lines"] = cancion.habladas(s["lines"], s["mel"], s["auto"])
         s["nopitch"] = not any(n.get("p") is not None for l in s["lines"] for n in l["notes"])
         self.build()
 

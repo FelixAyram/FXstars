@@ -4,7 +4,7 @@
 
 (antes, Karaoke Fstars)
 
-Karaoke para Windows y Android con cualquier canción de YouTube: letra sincronizada, video de fondo y puntaje según tu afinación. En la PC, con dos micrófonos.
+Karaoke para Windows y Android con cualquier canción de YouTube: letra sincronizada, video de fondo y puntaje según tu afinación. También te enseña a tocarla en ukelele o guitarra. En la PC, con dos micrófonos.
 
 ![El pentagrama con las notas, tu voz y la letra](fotos/cantando.jpg)
 
@@ -37,9 +37,11 @@ Un solo APK para todos los celulares y tablets con Android 7 o más nuevo. Abril
 |---|---|
 | ![Puntajes de los dos cantantes](fotos/resultados.jpg) | ![Panel con volumen, autotune, reverb y efectos](fotos/controles.jpg) |
 | **Ajustes del micrófono** | **Perfiles** |
-| ![Calibración, efectos y tono](fotos/ajustes.jpg) | ![Perfiles con nivel, color e ícono](fotos/perfiles.jpg) |
-| **Carpetas** | **Inicio** |
-| ![Temas por género y carpetas propias](fotos/carpetas.jpg) | ![Buscador y canciones recientes](fotos/inicio.jpg) |
+| ![Calibración, efectos y tono](fotos/ajustes.jpg) | ![Perfiles con avatar, nivel y rango](fotos/perfiles.jpg) |
+| **Inicio** | **Modo oscuro** |
+| ![Cantar, tocar o las dos cosas](fotos/inicio.jpg) | ![La misma pantalla, de noche](fotos/oscuro.jpg) |
+| **Aprender acordes** | **Torneo** |
+| ![Diagrama de un acorde en ukelele](fotos/acordes.jpg) | ![Rivales inventados para ganarles](fotos/torneo.jpg) |
 
 ## Cómo se usa
 
@@ -48,7 +50,7 @@ Un solo APK para todos los celulares y tablets con Android 7 o más nuevo. Abril
 3. Escribí un tema y hacé clic, o elegí uno de **Carpetas**. En unos segundos suena con la letra.
 4. ¿Son varios? Con **Turnos** se pasan un solo micrófono y la letra se reparte. En la PC también pueden usar dos micrófonos; un celular con WO Mic sirve.
 
-Cada verso se queda quieto en pantalla: arriba los rectángulos con las notas y, justo debajo de cada uno, la parte de la letra que le toca. Abajo se lee el verso que sigue. El gusanito es tu voz: sube y baja con vos, en **verde** si llegaste, **naranja** si estuviste cerca y **rojo** si quedaste lejos. Los rectángulos dorados valen doble; los rayados son notas de las que la app no está segura y casi no cuentan. Si la letra arranca enseguida, hay cuenta regresiva.
+Arriba están las notas en el pentagrama; abajo, la letra quieta en un párrafo que se pinta de celeste mientras la cantás, con lo que sigue siempre a la vista. En los raps no hay una nota que afinar: cuentan el ritmo y la voz. El gusanito es tu voz: sube y baja con vos, en **verde** si llegaste, **naranja** si estuviste cerca y **rojo** si quedaste lejos. Los rectángulos dorados valen doble; los rayados son notas de las que la app no está segura y casi no cuentan. Si la letra arranca enseguida, hay cuenta regresiva.
 
 ¿Dudas? **Melisa**, el hada de la esquina, responde sobre la app, tus puntajes y tu voz, y cambia ajustes si se lo pedís.
 
@@ -62,6 +64,9 @@ Mientras cantás: `Esc` pausa, `S` salta la parte sin letra, `C` controles, `F` 
 - **Puntaje** por cercanía a cada nota, con cinco niveles, perfiles con estadísticas por canción, ranking y grabación de tu actuación.
 - **Análisis de tu voz:** tipo aproximado, notas donde mejor afinás, consejos y temas que te quedan cómodos.
 - **Afinar:** afinador de voz, seis instrumentos, 156 acordes para escuchar y cantar, examen nota por nota y un juego de oído.
+- **Tocar:** la letra con los acordes arriba, los dibujos para ukelele o guitarra, rasgueo, arpegio y punteo con tablatura, en fácil, medio o difícil. La app saca los acordes escuchando la canción (puede equivocarse), reconoce compases de a cuatro y de a tres, y escucha si te salió. También podés pegar acordes de internet.
+- **Avatares** que armás para cada perfil, rangos de Bronce a Diamante y más arriba, y un torneo contra rivales inventados.
+- **Modo claro y oscuro**, con varios estilos.
 - **Carpetas** por género y ocasión, tus propias carpetas, duetos y ejercicios para calentar la voz.
 - **Títulos desordenados:** reconoce artista y tema con el catálogo de Deezer, así encuentra la letra aunque el video esté mal nombrado.
 - **Saltos** de las partes sin letra, y de avisos con los datos de SponsorBlock. El puntaje aparece apenas termina la letra.

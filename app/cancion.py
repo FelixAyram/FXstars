@@ -164,6 +164,27 @@ def dudosas(lines, mel):
             n["q"] = 1
 
 
+def habladas(lines, mel, medida):
+    """Versos de rap, hablados o gritados: ahí no hay una nota que afinar, así que cuentan solo el ritmo y la voz."""
+    den, ver = [], []
+    for l in lines:
+        ns = [n for n in l["notes"] if n.get("p") is not None and "~" not in (n.get("x") or "")]
+        den.append(len(ns) / max(.4, ns[-1]["e"] - ns[0]["s"]) if len(ns) >= 5 else 0.0)
+        ver.append(ns)
+    d = np.array([x for x in den if x])
+    rap = medida and len(d) > 12 and np.median(d) > 4.3
+    out = []
+    for l, k, ns in zip(lines, den, ver):
+        h = False
+        if k and medida:
+            h = rap and k > 3.5
+        elif k:
+            r = max(n["p"] for n in ns) - min(n["p"] for n in ns)
+            h = (r <= 2 or k > 4.2 and r <= 5) and agreement([(n["s"], n["e"], n["p"]) for n in ns], mel, 1.2) < .4
+        out.append(dict(l, notes=[dict(n, p=None, t="r", h=1) if n.get("p") is not None else n for n in l["notes"]]) if h else l)
+    return out
+
+
 MINSTEP, MINLEN = 1.0, 8     # una nota nueva dentro de una palabra: 1 semitono y 160 ms como mínimo
 
 

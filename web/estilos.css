@@ -151,3 +151,6 @@ body:not(.enportada) .paseo{display:none}header{position:relative}@media (min-wi
 .e-noche #afinar .aguja{background:linear-gradient(#372f4b,#2c263d)}
 @media(min-width:761px) and (max-width:1240px){#dock{zoom:.92}}
 .card .im.sin:after{transform:none}
+@media(max-width:760px){header #btema,header #nota{position:absolute;width:42px;height:42px;top:10px}header #btema{right:62px}header #nota{right:12px}.gu:after{content:""}}
+.dac svg{box-sizing:border-box}.acorde .dac{flex:none;width:200px}
+.acorde{grid-template-columns:210px 1fr}@media(max-width:760px){.acorde{grid-template-columns:150px 1fr}.acorde .dac{width:150px}#tocar .acorde .dac svg{width:150px}}

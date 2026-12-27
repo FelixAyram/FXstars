@@ -2,22 +2,29 @@
 
 **Karaoke Fstars ahora se llama FXstars**, con un bosque nuevo, otro ícono y Melisa, el hada que ayuda.
 
-- **Letra quieta y clara:** el verso entero queda fijo, cada sílaba debajo de su nota, y se ve el verso que sigue.
-- **Tu voz es un gusanito** que ondula y cambia de color.
-- **Cuenta regresiva** cuando la letra entra enseguida.
-- **Afinar:** afinador, instrumentos, acordes, examen de voz y juego de oído.
-- **Arreglado:** no se podía escribir el nombre de los perfiles.
-- Y algunas sorpresas escondidas…
+### Cantar
 
-- **Puntaje de verdad:** cada nota vale según qué tan cerca estuviste. Antes la app perdonaba demasiado. Los récords viejos quedan guardados, pero no compiten con los nuevos.
-- **Pentagrama:** ves qué nota toca, cuál hacés y si llegaste, en verde, naranja o rojo.
-- **Cinco niveles**, de Calentar motores a Experto, con puntaje para aprobar: aplausos si pasás, grillos si no.
-- **Saltar:** un botón (o la tecla S) pasa las partes sin letra. El puntaje sale apenas termina la letra y la música sigue de fondo.
-- **Turnos:** hasta seis personas con un solo micrófono, cada una con su parte y sus puntos.
-- **Tu voz:** qué tipo de voz tenés, dónde afinás mejor, consejos y temas que te quedan cómodos.
-- **Carpetas** por género, duetos, ejercicios para calentar y las que vos armes. La búsqueda tiene filtros.
-- **Melisa** responde sobre la app y tus números, y cambia ajustes si se lo pedís.
-- **Calibración con parlantes (Windows):** hace sonar tu última canción y comprueba que el cantante no sume por vos.
+- **Letra a tiempo:** la app compara varias fuentes con la voz de la grabación y acomoda la letra aunque sea otra toma, más lenta o más rápida.
+- **Letra quieta y grande:** un párrafo completo que se pinta de celeste mientras cantás, con lo que sigue a la vista.
+- **El micrófono te toma aunque cantes bajito.** Antes, con auriculares, a veces te escuchabas y la app no sumaba.
+- **Puntaje de verdad:** cada nota vale según qué tan cerca estuviste. En los raps cuentan el ritmo y la voz. Los récords viejos quedan guardados, pero no compiten con los nuevos.
+- **Pentagrama:** ves qué nota toca, cuál hacés y si llegaste. Tu voz es un gusanito que cambia de color.
+- **Saltar** las partes sin letra, **turnos** hasta para seis personas con un solo micrófono, y repetir un tema sin esperar.
+
+### Tocar
+
+- **Ukelele y guitarra:** la letra con los acordes, los dibujos, rasgueo, arpegio y punteo con tablatura. En fácil, medio o difícil.
+- Reconoce temas de a cuatro y de a tres, y la app te escucha y te dice si sonó bien.
+- **Afinador** para los dos instrumentos y lecciones cortas de música.
+
+### Jugar
+
+- **Avatar** para cada perfil, con pelo, ropa, accesorios y colores.
+- **Rangos**, modo competitivo, torneo contra 26 rivales inventados y ranking mundial opcional.
+- **Modo claro y oscuro**, y varios estilos.
+- **Tu voz:** qué tipo de voz tenés, dónde afinás mejor y temas que te quedan cómodos.
+- **Melisa**, el hada, responde sobre la app y cambia ajustes si se lo pedís.
+- Y muchas sorpresas escondidas…
 
 Si ya tenías la app, instalá esta encima: tus perfiles, puntajes y grabaciones se conservan.
 
