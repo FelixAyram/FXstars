@@ -215,6 +215,8 @@ def dificultad(notas):
 
 AYUDA = 4                             # cuánto se afloja el margen cuando el timbre es el de la persona
 TOPE = 4.5                              # más que esto taparía a quien canta bajito
+PASO, PASO_T = -4.0, -4.0               # medido con grabaciones reales y simuladas: sin y con el timbre aprendido
+UMBRAL = 0.0                            # con la medida por armónicos: desde acá es la persona y no el parlante
 
 
 class Game:
@@ -229,6 +231,19 @@ class Game:
         self.floor = [-60.0, -60.0]          # ruido de la habitación, medido en vivo
         self.t = 0.0
         self.huella = [None, None]           # timbre de quien canta en cada micrófono (app/huella.py)
+        self.junta = [[0.0, 0.0, 9], [0.0, 0.0, 9]]      # evidencia de esta nota: valor, altura, mediciones sin nota
+
+    def persona(self, i, midi, sobre, arm, h, x, t):
+        """Cuánto se parece esta nota a alguien cantando y no al parlante. Tres pistas: cuánto supera al eco en total, cuánto lo
+        supera justo en los armónicos de la nota, y el timbre. Se junta mientras la nota se sostiene."""
+        c = lambda v: max(-20.0, min(25.0, v))
+        d = .37 * c(sobre) + .63 * c(arm) - PASO
+        if h and h.lista:
+            d = .6 * c(sobre) + .4 * c(arm) + .54 * max(-25.0, min(25.0, h.voz.ver(x) - h.par.ver(x))) - PASO_T
+        j = self.junta[i]
+        j[0] = d if abs(midi - j[1]) > 1.5 or j[2] > 6 else j[0] + .12 * (d - j[0])
+        j[1], j[2] = midi, 0
+        return j[0]
 
     def frame(self, f):
         """f: (micrófono, tiempo, nota, claridad, nivel dB, eco estimado dB)"""
@@ -245,8 +260,9 @@ class Game:
         if len(f) > 5 and self.margen[i] > -9 and f[5] > -80:       # es la música que vuelve por el parlante, no una voz
             c = self.cuela[i]
             if not any(a < t < b for a, b in self.vers):
-                c.append(db - f[5])
-                del c[:-400]
+                if midi <= 0 or len(f) < 8 or f[7] is None or self.junta[i][0] < 0:       # si el que suena es una persona, no es lo que se cuela
+                    c.append(db - f[5])
+                    del c[:-400]
             m = self.margen[i]
             if len(c) > 60:                                 # aprendido en este tema: el cuarto y el volumen cambian
                 m = max(m, min(TOPE, sorted(c)[int(len(c) * .9)] + 1))
@@ -254,15 +270,19 @@ class Game:
             h = self.huella[i] if len(f) > 6 and f[6] is not None else None
             if h:
                 x = np.asarray(f[6])
-                if sobre < 2 or c and not any(a < t < b for a, b in self.vers):
+                if sobre < 2 and (len(f) < 8 or f[7] is None or f[7] < 0):
                     h.par.suma(x)                           # esto seguro es el parlante
                 elif act and sobre > 13 and clar > .45:
                     h.voz.suma(x)                           # y esto, seguro la persona
                 if h.lista:
                     q = h.mira(x)
                     m = m - AYUDA if q > 0 else min(TOPE + 3, m + min(3, -.6 * q))
-            if sobre < m:
-                act = False
+            if len(f) > 7 and f[7] is not None and midi > 0 and clar > CLARA:
+                act = act and self.persona(i, midi, sobre, f[7], h, f[6], t) >= UMBRAL
+            else:
+                self.junta[i][2] += 1
+                if sobre < m:
+                    act = False
         elif len(f) > 6 and f[6] is not None and self.huella[i] and act and clar > .5 and f[5] <= -80:
             self.huella[i].voz.suma(np.asarray(f[6]))       # con auriculares todo lo que entra es la persona
         if clar < CLARA:

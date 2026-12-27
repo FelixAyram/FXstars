@@ -16,6 +16,7 @@ NB = NFFT // 2 + 1
 PART = 36              # particiones del cancelador: 36*256 = 192 ms de cola
 RING = 8192            # buffer del afinador
 NYIN = 1100            # historia a 16 kHz para detectar la nota
+NH = 3072              # 64 ms a 48 kHz: voz y eco, para compararlos nota por nota
 
 # ---- parámetros por micrófono (índices de un arreglo float64) -------------
 PARAMS = [
@@ -421,7 +422,7 @@ def snap_note(m, mode, key, scale, target):
 
 
 @njit(cache=True, nogil=True, fastmath=True)
-def voice_block(x, refs, p, target, st, X, W, Pk, A, S, yh, rg, H, C, Z, cx1, cx2, raw16, dry, wet, tk):
+def voice_block(x, refs, p, target, st, X, W, Pk, A, S, yh, rg, H, C, Z, cx1, cx2, raw16, dry, wet, tk, hx, he):
     """Cadena completa de un micrófono. x entra crudo; `dry` sale procesado (mono),
     `wet` es lo que va a reverb/eco. st: estado escalar (ver VoiceState)."""
     g = 10 ** (p[P_GAIN] / 20)
@@ -436,6 +437,10 @@ def voice_block(x, refs, p, target, st, X, W, Pk, A, S, yh, rg, H, C, Z, cx1, cx
     if p[P_AEC] > 0:
         e = np.empty(B)
         aec_block(x, refs, X, W, Pk, A, cx1, cx2, e, Yf)
+        for i in range(NH - B):                # lo que el cancelador cree que es parlante, para comparar por armónicos
+            he[i] = he[i + B]
+        for i in range(B):
+            he[NH - B + i] = x[i] - e[i]
         x[:] = e
         ye = 0.0
         for k in range(8, 170):
@@ -446,6 +451,11 @@ def voice_block(x, refs, p, target, st, X, W, Pk, A, S, yh, rg, H, C, Z, cx1, cx
         st[19] = 0.0
     if p[P_DEN] > 0.01 or p[P_AEC] > 0:
         spectral_block(x, Yf, p[P_SUPP] if p[P_AEC] > 0 else 0.0, p[P_DEN], S, cx1, cx2)
+    if p[P_AEC] > 0:
+        for i in range(NH - B):
+            hx[i] = hx[i + B]
+        for i in range(B):
+            hx[NH - B + i] = x[i]
     rms = 0.0
     for i in range(B):
         rms += x[i] * x[i]
@@ -733,6 +743,7 @@ class VoiceState:
         self.S[6] = 0.1
         self.yh = np.zeros(NYIN + 48)
         self.tk = np.zeros((3, 6))
+        self.hx, self.he = np.zeros(NH), np.zeros(NH)
         self.rg = np.zeros(RING)
         self.H = np.zeros((4, 5))
         self.H[:, 0] = 20
@@ -763,7 +774,7 @@ class VoiceState:
             ref = np.stack([ref, ref])
         return voice_block(x, ref, self.p, float(target), self.st, self.X, self.W, self.Pk, self.A,
                            self.S, self.yh, self.rg, self.H, self.C, self.Z, self.c1, self.c2,
-                           self.r16, self.dry, self.wet, self.tk)
+                           self.r16, self.dry, self.wet, self.tk, self.hx, self.he)
 
     def mover_aec(self, m, R):
         """La referencia pasa a llegar m bloques más tarde: lo aprendido del cuarto se corre lo mismo en vez de

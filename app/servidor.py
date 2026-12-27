@@ -429,6 +429,10 @@ class App:
                                    [self.partitura(song, c) for c in song["charts"]]))
             except Exception:
                 traceback.print_exc()
+        elif song["charts"]:
+            await run(lambda: [self.partitura(song, c) for c in song["charts"]])
+        if len(song["charts"]) > 1:                      # la que mejor coincide con lo que se canta, de a pasos para no cambiar por nada
+            song["charts"].sort(key=lambda c: -round(cancion.agreement(cancion.pitch_notes(self.partitura(song, c)), mel) / .08))
         if lyr and not loc:                          # para repetirla sin esperar
             self.ya.pop(sid, None)
             self.ya[sid] = dict(song)
@@ -597,9 +601,12 @@ class App:
             L = c["lines"]
             buenas = [x for x in s["lyrics"] if x.get("lines")]
             try:
+                guia = None
                 if buenas:
                     self.ubicada(s, buenas[0])           # esto también las ordena
-                    L = sincro.corre(L, sincro.arbitra(L, [self.ubicada(s, s["lyrics"][0])[0]], s["mel"]))
+                    guia = self.ubicada(s, s["lyrics"][0])[0]
+                    L = sincro.corre(L, sincro.arbitra(L, [guia], s["mel"]))
+                L = sincro.corre(L, sincro.acomoda(L, s["mel"], guia))
             except Exception:
                 traceback.print_exc()                    # sin corregir también se puede cantar
             c["arb"] = L

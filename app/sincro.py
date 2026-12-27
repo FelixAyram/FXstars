@@ -509,6 +509,64 @@ def arbitra(L, otras, mel):
     return d
 
 
+def acomoda(L, mel, guia=None, salto=1.6, deriva=.12, letra=.5, lim=12.0):
+    """Corrimiento de cada verso de una partitura para que sus notas caigan donde se cantan de verdad. Busca el camino que más
+    coincide con la melodía medida: quedarse igual es gratis, irse corriendo de a poco cuesta apenas y pegar un salto cuesta
+    caro, así que hace falta que varias notas lo pidan. guia: la misma letra ya ubicada, que suma como segunda opinión."""
+    paso = .05
+    S = np.arange(-int(lim / paso), int(lim / paso) + 1) * paso
+    alt, voz = np.asarray(mel["pitch"], float), np.asarray(mel["voiced"], float) > .5
+    nf, K = len(alt), len(L)
+    if K < 4:
+        return np.zeros(K)
+    acum = {}
+
+    def suma(p):                                     # segundos cantados en esa nota, acumulados
+        p = round(float(p)) % 12
+        if p not in acum:
+            acum[p] = np.concatenate([[0], np.cumsum(voz & (np.abs((alt - p + 6) % 12 - 6) < .8))]) * DT
+        return acum[p]
+    E = np.zeros((K, len(S)))
+    for k, l in enumerate(L):
+        for n in l["notes"]:
+            if n.get("p") is not None and n["t"] in "ng":
+                c = suma(n["p"])
+                i, j = (np.clip(np.rint((n[q] + S) / DT).astype(int), 0, nf) for q in "se")
+                E[k] += c[j] - c[i]
+        E[k] -= E[k].mean()
+    if guia:
+        A, B, v = _palabras(L), _palabras(guia), {}
+        for i, j in pares(A, B):
+            v.setdefault(A[i][2], []).append(B[j][1] - A[i][1])
+        for k, x in v.items():
+            if len(x) > 1:
+                E[k] += letra * min(len(x), 6) / 3 * np.clip(1 - np.abs(S - np.median(x)) / .3, 0, 1)
+    V = E[0] - salto * (np.abs(S) > .2)
+    atras = np.zeros((K, len(S)), int)
+    for k in range(1, K):
+        m = np.maximum.accumulate(V)
+        d = np.concatenate([[0], np.flatnonzero(np.diff(m) > 0) + 1])
+        cual = d[np.searchsorted(d, np.arange(len(S)), "right") - 1]                    # de dónde sale ese máximo
+        tope = np.arange(len(S)) + int((L[k]["s"] - L[k - 1]["s"] - .3) / paso)         # sin pasar por encima del verso anterior
+        tope = np.clip(tope, 0, len(S) - 1)
+        mejor, de = m[tope] - salto, cual[tope]
+        for q in (0, -1, 1, -2, 2):
+            r = np.roll(V, q) - deriva * abs(q)
+            if q > 0:
+                r[:q] = -1e9
+            elif q < 0:
+                r[q:] = -1e9
+            g = r > mejor
+            mejor, de = np.where(g, r, mejor), np.where(g, np.arange(len(S)) - q, de)
+        V, atras[k] = mejor + E[k], de
+    i, o = int(V.argmax()), np.zeros(K)
+    for k in range(K - 1, -1, -1):
+        o[k] = S[i]
+        i = atras[k, i]
+    o[np.abs(o) < .075] = 0                          # menos que eso no se nota y es ruido de la medición
+    return o
+
+
 def corre(L, d):
     """Los versos de una letra o partitura, cada uno con su corrimiento."""
     N = []

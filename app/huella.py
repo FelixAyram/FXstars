@@ -16,6 +16,24 @@ def timbre(y16):
     return COS @ np.log(BANCO @ np.abs(np.fft.rfft(y16[-N:] * VENT)) ** 2 + 1e-9)
 
 
+class Armonicos:
+    """Cuánto supera la voz al eco del parlante, en dB, mirando solo los armónicos de la nota detectada. La banda puede sonar
+    más fuerte en total y aun así la voz se destaca ahí. El eco se recuerda un ratito, por la reverberación de la pieza."""
+
+    def __init__(self, n, fs):
+        self.n, self.fs, self.w, self.eco = n, fs, np.hanning(n), np.zeros(n // 2 + 1)
+
+    def mide(self, voz, eco, midi):
+        self.eco = np.maximum(np.abs(np.fft.rfft(eco * self.w)) ** 2, .9 * self.eco)
+        if midi <= 0:
+            return None
+        f = 440 * 2 ** ((midi - 69) / 12)
+        c = np.rint(np.arange(1, int(min(14, 4500 / f)) + 1) * f * self.n / self.fs).astype(int)
+        i = np.concatenate([c - 1, c, c + 1])
+        v = np.abs(np.fft.rfft(voz * self.w)) ** 2
+        return round(float(10 * np.log10((v[i].sum() + 1e-7) / (self.eco[i].sum() + 1e-7))), 1)
+
+
 class Modelo:
     """Media y dispersión, con olvido lento."""
 

@@ -16,7 +16,7 @@ import numpy as np
 
 from . import calibrar
 from .dsp import (B, DEFAULTS, FS, NYIN, PART, Reverb, VoiceState, delay_block, limiter, mix_song, resample_read)
-from .huella import timbre
+from .huella import Armonicos, timbre
 
 RSZ = 1 << 16
 HS = 1 << 18            # 5,4 s de memoria de lo que sonó y de lo que entró
@@ -188,6 +188,7 @@ class Engine:
         self.sd = sd
         self.pipe = pipe
         self.v = [VoiceState(), VoiceState()]
+        self.arm = [Armonicos(3072, FS), Armonicos(3072, FS)]      # voz contra parlante, nota por nota
         self.readers = [None, None]
         self.inputs = {}
         self.out = None
@@ -311,7 +312,8 @@ class Engine:
             if self.oye:
                 self.escucha(i, v, sp)
             if fresh:
-                self.frames.append((i, sp / FS, v.st[4], v.st[5], v.st[1], 10 * math.log10(v.st[19] + 1e-12), [round(float(x), 3) for x in timbre(v.yh[:NYIN])]))
+                self.frames.append((i, sp / FS, v.st[4], v.st[5], v.st[1], 10 * math.log10(v.st[19] + 1e-12), [round(float(x), 3) for x in timbre(v.yh[:NYIN])],
+                                    self.arm[i].mide(v.hx, v.he, v.st[4]) if v.p[4] > 0 and hasattr(v, "hx") else None))
             if rec is not None and v.p[3] <= 0:
                 nv[i] = np.stack([v.dry, v.wet], 1).astype(np.float32)
                 rec["lat"][i].append(self.lat(i))
