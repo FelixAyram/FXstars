@@ -18,7 +18,7 @@ import numpy as np
 from aiohttp import WSMsgType, web
 
 from . import actualizar, analysis as an
-from . import ayuda, calibrar, cancion, catalogo, cuenta, ejercicios, engine, letras, textos, ultrastar, voz
+from . import ayuda, calibrar, cancion, catalogo, cuenta, ejercicios, engine, letras, sincro, textos, ultrastar, voz
 from . import youtube as yt
 from . import EMPAQUETADO, HERE, MOVIL, VERSION, movil
 from .datos import COLORS, NIVELES, Store, seal, unseal
@@ -356,6 +356,11 @@ class App:
         self.step("notas", "Partitura UltraStar encontrada y alineada" if song["charts"] else "Sin partitura: uso las notas medidas", True)
         n = len({c["source"] for c in lyr})
         self.step("letra", f"Letra en {n} fuente{'s' if n != 1 else ''}" if n else "Sin letra sincronizada", True, not n and not song["charts"])
+        if lyr and not song["charts"]:
+            try:
+                await run(lambda: self.ubicada(song, lyr[0]))
+            except Exception:
+                traceback.print_exc()
         self.song = song
         self.key = 0
         self.choose(saved["lyr"][3:] if (saved["lyr"] or "").startswith("v2:") else None)
@@ -467,6 +472,17 @@ class App:
     ktask = None
     kwant = 0
 
+    @staticmethod
+    def ubicada(s, pick):
+        """La letra puesta sobre la voz de este video. Se calcula una vez por canción y por letra."""
+        if "corr" not in s:
+            top = [c for c in s["lyrics"] if c.get("lines")][:8]
+            s["corr"], s["sinc"] = sincro.consenso(top, s["mel"]), {}
+        k = pick["id"]
+        if k not in s["sinc"]:
+            s["sinc"][k] = sincro.ubica(pick["lines"], s["mel"], pick["sync"] == "word", s["corr"].get(k))
+        return s["sinc"][k]
+
     def choose(self, want=None):
         """Elige partitura/letra. Prioridad: UltraStar > palabra por palabra > por verso."""
         s = self.song
@@ -477,17 +493,8 @@ class App:
         if pick is None:
             s.update(lines=[], src="sin letra", sel=None)
         elif "source" in pick:
-            base = pick["lines"]
-            off = 0.0
-            if abs((pick.get("dur") or s["dur"]) - s["dur"]) > 1.2 or pick["source"] == "yt":
-                o, g = an.align_lines([(l["s"], l["e"]) for l in base], s["mel"])
-                if g > 2.0 and abs(o) < 18:
-                    off = o
-            if pick["sync"] == "word":
-                if abs(off) < .01:
-                    o, g = an.fine_offset([w[0] for l in base for w in l["words"]], s["mel"])
-                    off = o if g > 2.8 else 0.0
-            lines = cancion.from_lyrics(base, s["mel"], off)
+            base, off = self.ubicada(s, pick)
+            lines = cancion.from_lyrics(base, s["mel"])
             s.update(lines=lines, src=f"{pick['name']} · {'por palabra' if pick['sync'] == 'word' else 'por verso'} · notas medidas", sel=pick["id"], auto_off=round(off, 2))
         else:
             s.update(lines=pick["lines"], src=pick["name"], sel=pick["id"], auto=False, auto_off=pick["off"])

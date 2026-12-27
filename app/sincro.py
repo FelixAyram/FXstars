@@ -1,0 +1,223 @@
+"""Ubica la letra sobre la voz de la grabación, sin IA. Primero por tramos: cuánto hay que correr cada verso, porque la letra
+de internet suele ser de otra edición del tema. Después, si la fuente solo dice cuándo empieza el verso, busca entre todos
+los repartos posibles el que mejor hace caer las sílabas en los ataques de la voz. Valores elegidos contra partituras humanas."""
+import difflib
+
+import numpy as np
+
+from .analysis import DT
+from .letras import syllables
+from .textos import norm
+
+PASO = 2                                            # tramas por casilla
+H = DT * PASO
+OPC = dict(w_on=.6, w_voz=.5, sig=.8, w_dur=.55, sig_ini=.08, w_gap=.9, w_pal=0)
+DENSO = .28                                         # segundos por sílaba: más apretado que esto (rap), va parejo
+
+
+def senales(mel):
+    """Ataques y presencia de voz, en casillas de H segundos."""
+    v = np.clip(mel["vocal"], 0, 1) * (.35 + .65 * mel["voiced"])
+    v = np.convolve(v, np.ones(5) / 5, "same")
+    lo, hi = np.percentile(v, 15), np.percentile(v, 75)
+    v = np.clip((v - lo) / (hi - lo + 1e-9), 0, 1)
+    o = np.clip(mel["onset"], 0, 1.6)
+    n = len(v) // PASO
+    f = np.maximum(np.maximum(o, np.roll(o, 1) * .8), np.roll(o, -1) * .8)
+    return f[:n * PASO].reshape(n, PASO).max(1), v[:n * PASO].reshape(n, PASO).mean(1)
+
+
+def verso(silabas, ini, fin, O, V, prev=None, libre=.45, o=OPC):
+    """silabas: cuántas tiene cada palabra. ini/fin: comienzo del verso y tope. Devuelve [(s, e)] por palabra, o None."""
+    first, k = [], 0
+    for c in silabas:
+        first.append(k)
+        k += c
+    N = k
+    a0 = max(0, int((max(ini - libre, prev if prev is not None else 0)) / H))
+    b0 = min(len(O) - 1, int(fin / H))
+    T = b0 - a0
+    if N < 1 or T < N + 2:
+        return None
+    on, vo = O[a0:b0 + 1], V[a0:b0 + 1]
+    cv = np.concatenate([[0], np.cumsum(vo)])
+    # ritmo del verso: lo cantado repartido entre las sílabas
+    activo = float((vo[max(0, int((ini - a0 * H) / H)):] > .3).sum()) * H
+    d0 = float(np.clip(activo / N, .11, .45))
+    L = min(T, int(2.6 / H))
+    tau = np.arange(1, L + 1)
+    dur = -o["w_dur"] * (np.log(tau * H / d0) / o["sig"]) ** 2
+    ispal = np.zeros(N, bool)
+    ispal[first] = True
+    t = np.arange(T + 1)
+    D = np.full((N, T + 1), -1e9)
+    B = np.zeros((N, T + 1), np.int32)
+    gan = o["w_on"] * on
+    D[0] = -.5 * ((a0 + t) * H - ini) ** 2 / o["sig_ini"] ** 2 + 1.5 * gan + o["w_voz"] * (vo - .5)
+    # costo de un tramo de largo tau que termina en t: voz al principio, y si es largo sin voz cuenta como respiro
+    for i in range(1, N):
+        best = np.full(T + 1, -1e9)
+        arg = np.zeros(T + 1, np.int32)
+        for j, q in enumerate(tau):
+            if q > T:
+                break
+            s = t[:T + 1 - q]                       # comienzo de la sílaba anterior
+            voz = (cv[s + q] - cv[s]) / q
+            p = dur[j]
+            if ispal[i] and q * H > 2 * d0:         # entre palabras puede haber una pausa
+                p = np.maximum(p, -o["w_gap"] - 1.2 * np.maximum(0, voz - .35) * q * H)
+            c = D[i - 1][s] + p + o["w_voz"] * np.minimum(voz, 1) * (1 if q * H < 3 * d0 else .6)
+            u = best[q:]
+            m = c > u
+            u[m] = c[m]
+            arg[q:][m] = q
+        D[i] = best + gan * (1 + (o["w_pal"] if ispal[i] else 0))
+        B[i] = arg
+    # la última sílaba necesita lugar y voz
+    q = max(1, int(d0 / H))
+    fv = np.array([(cv[min(T + 1, x + q)] - cv[x]) / q for x in range(T + 1)])
+    x = int((D[N - 1] + o["w_voz"] * fv).argmax())
+    if D[N - 1][x] < -1e8:
+        return None
+    st = [x]
+    for i in range(N - 1, 0, -1):
+        x -= B[i][x]
+        st.append(x)
+    st = np.array(st[::-1])
+    out = []
+    for w, c in enumerate(silabas):
+        s = st[first[w]]
+        e = st[first[w + 1]] if w + 1 < len(silabas) else min(T, st[-1] + int(2.2 / H))
+        # termina cuando se calla la voz
+        m = np.flatnonzero(vo[s + 2:e] < .12)
+        ult = st[first[w] + c - 1] + max(2, int(.6 * d0 / H))
+        m = m[m + s + 2 >= ult]
+        e2 = min(e, s + 2 + m[0] + 1) if len(m) else e
+        out.append(((a0 + s) * H, (a0 + max(e2, s + 2)) * H))
+    return out
+
+SUAVE = np.hanning(11)[1:-1] / np.hanning(11).sum()
+
+
+def _z(x):
+    return (x - x.mean()) / (x.std() + 1e-9)
+
+
+def tramos(L, mel, palabra, R=45.0):
+    """Corrimiento (s) de cada verso. Casi siempre es uno solo para todo el tema; salta cuando el video tiene un corte o un agregado."""
+    J, A, wv = (25, 6, 1.2) if palabra else (60, 6, 3)
+    n = len(mel["onset"]) // PASO
+    f = lambda x, k: np.convolve(x, k, "same")[:n * PASO].reshape(n, PASO)
+    O = _z(f(np.clip(mel["onset"], 0, 1.5), [.25, .5, .25]).max(1))
+    V = _z(f(np.clip(mel["vocal"], 0, 1) * (.4 + .6 * mel["voiced"]), np.ones(9) / 9).mean(1))
+    M = int(R / H)
+    P = M + 60
+    O, V = np.pad(O, P, constant_values=-.5), np.pad(V, P, constant_values=-1.0)
+    cv = np.concatenate([[0], np.cumsum(V)])
+    D = np.arange(-M, M + 1)
+    ix = lambda t: np.clip(int(round(t / H)) + P, P - 55, n + P) + D
+    S = np.zeros((len(L), len(D)))
+    for k, l in enumerate(L):
+        ws = [w[0] for w in l["words"]]
+        o = [O[np.clip(ix(x), 0, len(O) - 1)] for x in ws]
+        # sin tiempos por palabra solo es seguro el comienzo: el resto pesa menos
+        c = sum(o) / np.sqrt(len(ws)) if palabra else o[0] + (.7 * sum(o[1:]) / np.sqrt(len(ws) - 1) if len(ws) > 1 else 0)
+        fin = max(l["e"], l["s"] + .3) if palabra else min(l["e"], l["words"][-1][1])
+        a, b = np.clip(ix(l["s"]), 0, len(cv) - 1), np.clip(ix(fin), 0, len(cv) - 1)
+        c = c + wv * (cv[b] - cv[a]) / np.maximum(1, b - a) * np.sqrt((b - a).clip(1, 60) / 12)
+        g = l["s"] - ((L[k - 1]["e"] if palabra else L[k - 1]["words"][-1][1]) if k else l["s"] - 1)
+        if g > .4:                                  # justo antes del verso no tendría que haber voz
+            q = np.clip(a - int(min(g, 1.2) * .8 / H), 0, None)
+            c = c - wv * .8 * (cv[a] - cv[q]) / np.maximum(1, a - q)
+        if not palabra:                             # el comienzo escrito a mano baila un par de centésimas
+            c = np.convolve(c, SUAVE, "same")
+        S[k] = c - .05 * np.abs(D) * H
+    a, I = A * H / .1, np.arange(len(D))
+    T, back = S[0].copy(), []
+    for k in range(1, len(L)):
+        x = T + a * I
+        m = np.maximum.accumulate(x)
+        f1, p1 = m - a * I, np.maximum.accumulate(np.where(x >= m, I, 0))
+        y = (T - a * I)[::-1]
+        m = np.maximum.accumulate(y)
+        f2, p2 = m[::-1] + a * I, (len(D) - 1 - np.maximum.accumulate(np.where(y >= m, I, 0)))[::-1]
+        f, p = np.where(f1 >= f2, f1, f2), np.where(f1 >= f2, p1, p2)
+        b = int(T.argmax())
+        s = T[b] - J * (.6 if L[k]["s"] - L[k - 1]["e"] > 4 else 1)
+        back.append(np.where(f >= s, p, b))
+        T = np.maximum(f, s) + S[k]
+    i = int(T.argmax())
+    if T[i] - S[:, M].sum() < 4:                    # no hay motivo para moverla
+        return np.zeros(len(L))
+    r = [i]
+    for p in reversed(back):
+        i = int(p[i])
+        r.append(i)
+    d = (np.array(r[::-1]) - M) * H
+    for k in range(1, len(L)):                      # los versos no cambian de orden
+        if L[k]["s"] + d[k] < L[k - 1]["s"] + d[k - 1] + min(.3, L[k]["s"] - L[k - 1]["s"]):
+            d[k] = d[k - 1]
+    return d
+
+
+def _comunes(a, b):
+    """Versos con el mismo texto en dos letras: [(i, j)]."""
+    x, y = ([norm("".join(w[2] for w in l["words"])) for l in L] for L in (a, b))
+    return [(i + k, j + k) for i, j, n in difflib.SequenceMatcher(None, x, y, autojunk=False).get_matching_blocks() for k in range(n) if x[i + k]]
+
+
+def consenso(cands, mel):
+    """Corrimientos de varias letras a la vez: {id: [s por verso]}. La que queda sola se acomoda a lo que dicen las demás."""
+    D, vistos = {}, []
+    for c in cands:
+        if len(c["lines"]) < 4:
+            D[c["id"]] = np.zeros(len(c["lines"]))
+            continue
+        D[c["id"]] = tramos(c["lines"], mel, c["sync"] == "word")
+        vistos.append(c)
+    difs = {}
+    for i, a in enumerate(vistos):
+        for b in vistos[i + 1:]:
+            q = _comunes(a["lines"], b["lines"])
+            if len(q) >= 5:
+                x = np.array([b["lines"][j]["s"] + D[b["id"]][j] - a["lines"][k]["s"] - D[a["id"]][k] for k, j in q])
+                m = float(np.median(x))
+                difs[a["id"], b["id"]] = m, float(np.mean(np.abs(x - m) < .5))
+                difs[b["id"], a["id"]] = -m, difs[a["id"], b["id"]][1]
+    peso = {c["id"]: 3.0 if c["sync"] == "word" else 1.0 for c in vistos}
+    voto = {k: peso[k] + sum(peso[j] for j in peso if (k, j) in difs and abs(difs[k, j][0]) < .35 and difs[k, j][1] > .6) for k in peso}
+    if voto:
+        g = max(voto, key=lambda k: voto[k])
+        for k in peso:
+            if (k, g) in difs and voto[g] >= voto[k] + 1 and difs[k, g][1] > .6 and abs(difs[k, g][0]) >= .35:
+                D[k] = D[k] + difs[k, g][0]
+    return D
+
+
+def ubica(L, mel, palabra, d=None):
+    """Letra lista para cantar: versos corridos a su lugar y palabras sobre la voz. Devuelve (versos, corrimiento típico)."""
+    if len(L) < 4:
+        return L, 0.0
+    if d is None:
+        d = tramos(L, mel, palabra)
+    N = [dict(l, s=l["s"] + o, e=l["e"] + o, words=[[w[0] + o, w[1] + o, w[2]] for w in l["words"]]) for l, o in zip(L, d)]
+    if not palabra:
+        O, V = senales(mel)
+        for i, l in enumerate(N):
+            ws = l["words"]
+            tope = min(N[i + 1]["s"] if i + 1 < len(N) else l["e"], l["s"] + 14)
+            c = [syllables(w[2]) for w in ws]
+            if len(ws) < 2 or (tope - l["s"]) / sum(c) < DENSO:
+                continue
+            q = verso(c, l["s"], tope, O, V, N[i - 1]["words"][-1][0] + .1 if i else None)
+            if q:
+                l["words"] = [[round(s, 3), round(e, 3), w[2]] for (s, e), w in zip(q, ws)]
+                l["s"], l["e"] = l["words"][0][0], l["words"][-1][1]
+    N.sort(key=lambda l: l["s"])
+    for x, y in zip(N, N[1:]):                      # un verso no pisa al siguiente
+        if x["e"] > y["s"] > x["s"]:
+            x["e"] = y["s"]
+            for w in x["words"]:
+                w[0] = min(w[0], y["s"] - .05)
+                w[1] = max(w[0] + .04, min(w[1], y["s"]))
+    return N, float(np.median(d))
