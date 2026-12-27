@@ -186,7 +186,7 @@ async def main():
                 await asyncio.sleep(5)
                 os.system(f"adb exec-out screencap -p > {OUT}/real_google.png")
                 os.system("adb shell input keyevent BACK")
-                await asyncio.sleep(2)
+                await hasta("/No se inici/.test($('#toast').innerText)", 20)
                 di("google:", "ABRE" if u else "NO ABRE", "| al cancelar:", await js("$('#toast').innerText"))
 
 

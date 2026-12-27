@@ -20,6 +20,7 @@ if [ "$1" = completa ] && [ $OK = 0 ]; then
 fi
 [ "$1" != arranque ] && [ $OK = 0 ] && { python android/pruebas/actualizar.py salida > salida/actualizar.txt 2>&1 || OK=1; cat salida/actualizar.txt; }
 adb shell cat $D/datos/registro.txt > salida/registro.txt; echo "--- registro"; tail -60 salida/registro.txt
+adb shell 'cat $(ls -t /data/anr/* 2>/dev/null | head -1)' 2>/dev/null | head -c 400000 > salida/anr.txt
 adb logcat -d > salida/logcat.txt; grep -E "ANR in $PK|Process: $PK|>>> $PK" salida/logcat.txt && { echo "LA APP SE COLGO O SE CERRO"; OK=1; }
 grep -E "AndroidRuntime|DEBUG   :|Karaoke " salida/logcat.txt | tail -50
 echo "$1: $([ $OK = 0 ] && echo TODO BIEN || echo FALLA)"; exit $OK

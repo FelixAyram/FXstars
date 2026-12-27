@@ -172,3 +172,5 @@ body:not(.noche) #top{background:linear-gradient(var(--pl),transparent)}body:not
 #cal{z-index:70}
 .card .im b{bottom:auto}@media(max-width:760px){#q{font-size:20px;padding:.55em .8em}}
 @media(max-width:760px){.eligeins{flex-wrap:nowrap;gap:8px}.eligeins button{flex:1;min-width:0;padding:2px 8px 2px 4px;font-size:16px;gap:4px}.eligeins .chibi{width:46px!important}}
+/* celulares: la luna y el destello eran capas de más de 30 MB; los pétalos, una capa cada uno */
+@media (max-width:760px),(max-height:480px){#intro .luna,#intro .hal,#intro .pe:nth-of-type(n+9){display:none}#intro .cie b:nth-child(n+12){display:none}#intro .pe,#intro .lg{will-change:auto}}
