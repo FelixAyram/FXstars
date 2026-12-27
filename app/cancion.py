@@ -284,18 +284,17 @@ def segment(p, v):
 
 
 def fold_octaves(lines):
-    """Acerca notas sueltas que saltaron una octava a la zona de sus vecinas."""
+    """Una nota suelta y corta que salta una octava y vuelve es un error de medición. Los saltos que duran son del
+    cantante y se muestran: contra partituras hechas a mano, acercar todo a las vecinas borraba saltos reales."""
     ns = [n for l in lines for n in l["notes"] if n["p"] is not None]
-    if len(ns) < 5:
-        return
-    p = np.array([n["p"] for n in ns])
-    for i, n in enumerate(ns):
-        m = np.median(p[max(0, i - 6):i + 7])
-        while n["p"] - m > 7.5:
+    for a, n, b in zip(ns, ns[1:], ns[2:]):
+        if n["e"] - n["s"] >= .3 or n["s"] - a["e"] > .6 or b["s"] - n["e"] > .6 or abs(a["p"] - b["p"]) > 5:
+            continue
+        m = (a["p"] + b["p"]) / 2
+        while n["p"] - m > 9:
             n["p"] = round(n["p"] - 12, 2)
-        while m - n["p"] > 7.5:
+        while m - n["p"] > 9:
             n["p"] = round(n["p"] + 12, 2)
-        p[i] = n["p"]
 
 
 def golden(lines, share=.07):

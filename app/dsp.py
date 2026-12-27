@@ -512,7 +512,14 @@ def voice_block(x, refs, p, target, st, X, W, Pk, A, S, yh, rg, H, C, Z, cx1, cx
         st[8] = 40
     elif st[8] > 0:
         st[8] -= 1
-    tg = 1.0 if st[8] > 0 else 0.0
+    if fresh:                                  # una nota de verdad dura y no pega saltos; una tecla, no
+        st[24] = st[24] + 1 if st[5] > 0.4 and st[4] > 0 and abs(st[4] - st[25]) < 1.5 else 0
+        st[25] = st[4]
+    if st[24] >= 5:
+        st[23] = 280                           # segundo y medio: entre palabras no se toca nada
+    elif st[23] > 0:
+        st[23] -= 1
+    tg = 0.0 if st[8] <= 0 else 1.0 if st[23] > 0 or p[P_DEN] <= 0.25 else 0.18    # teclado, ventilador o golpes: quedan muy abajo
     gg = st[10]
     for i in range(B):
         gg += (0.01 if tg > gg else 0.0006) * (tg - gg)
@@ -679,6 +686,40 @@ def mix_song(orig, inst, pos, vocal, gain, fade, step, playing, L, R):
     return pos, fade
 
 
+SALTO = 5 * B                              # 27 ms: cada cuánto se empalma al tocar más lento
+
+
+@njit(cache=True, nogil=True, fastmath=True)
+def empalme(orig, inst, a, sigue, o, s):
+    """Más lento sin cambiar el tono: pega pedacitos de la canción donde mejor calza la onda. a: dónde va el tema;
+    sigue: cómo continuaba el pedacito anterior. Escribe en o y s; devuelve la continuación del nuevo."""
+    n = orig.shape[0]
+    d = 0
+    if sigue >= 0 and sigue + SALTO < n and a + SALTO + 720 < n:
+        mejor = -1e18
+        for k in range(-720, 721, 4):              # ±15 ms: entra un período de los graves
+            if a + k < 0:
+                continue
+            c, e = 0.0, 1e-9
+            for j in range(0, SALTO, 6):
+                u = inst[a + k + j, 0] + inst[a + k + j, 1]
+                c += u * (inst[sigue + j, 0] + inst[sigue + j, 1])
+                e += u * u
+            c /= math.sqrt(e)
+            if c > mejor:
+                mejor, d = c, k
+    b = a + d
+    for j in range(SALTO):
+        w = 0.5 - 0.5 * math.cos(math.pi * (j + 0.5) / SALTO)
+        for q in range(2):
+            x, y = (orig[b + j, q], inst[b + j, q]) if b + j < n else (0.0, 0.0)
+            if sigue >= 0 and sigue + j < n:
+                x = w * x + (1 - w) * orig[sigue + j, q]
+                y = w * y + (1 - w) * inst[sigue + j, q]
+            o[j, q], s[j, q] = x, y
+    return b + SALTO
+
+
 @njit(cache=True, nogil=True, fastmath=True)
 def limiter(L, R, st):
     g = st[0]
@@ -740,7 +781,7 @@ def _peak(f, db, q=0.9):
 class VoiceState:
     def __init__(self):
         self.p = np.array([float(DEFAULTS[n]) for n in PARAMS])
-        self.st = np.zeros(24)
+        self.st = np.zeros(26)
         self.st[21] = self.st[22] = 1
         self.X = np.zeros((2, PART, NB), np.complex128)
         self.W = np.zeros((2, PART, NB), np.complex128)

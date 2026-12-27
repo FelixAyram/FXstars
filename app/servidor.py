@@ -27,7 +27,7 @@ from .juego import Game, dificultad
 
 DATA = os.path.join(HERE, "datos")
 CACHE = os.path.join(DATA, "cache")
-OTRA_VERSION = re.compile(r"\b(live|en vivo|ao vivo|ac[uú]stic\w*|acoustic|unplugged|cover|remix|karaoke|instrumental|take \d+|demo)\b", re.I)      # la eligieron a propósito
+OTRA_VERSION = re.compile(r"\b(live|en vivo|ao vivo|ac[uú]stic\w*|acoustic|unplugged|cover|remix|karaoke|instrumental|take \d+|demo|piano|slowed|sped up|nightcore|balada|bossa|versi[oó]n (?:lenta|cumbia|rock))\b", re.I)      # la eligieron a propósito
 MALOS = re.compile(r"karaoke|instrumental|\bcover|\breact|reacci[oó]n|reaccion|\b8d\b|slowed|sped up|nightcore|tutorial|challenge|\breto\b|parod|animati[co]|\bbut\b.*\bonly\b|world record|mal animado|an[aá]lisis|explained|1 hour|1 hora|\bloop\b", re.I)
 
 
@@ -193,6 +193,19 @@ class App:
             for k in ("cr", "at"):
                 if k in m:
                     out[k] = m[k]
+            if m["play"] and self.st.s["mode"] != "parlantes" and not MOVIL:
+                for i, x in enumerate(m.get("fu", ())):
+                    if x > .3 and self.st.s["mics"][i]["on"]:
+                        if self.game and self.game.margen[i] < -3:        # el juego ya no acepta como canto lo que sale del parlante
+                            self.game.margen[i] = -3
+                        if not self.avisada:                  # se pasa solo a parlantes; si no era, un botón lo vuelve atrás
+                            self.avisada = True
+                            self.st.s["mode"] = "parlantes"
+                            self.st.save()
+                            self.apply_voice()
+                            self.cast(dict(ev="settings", s=self.pub()))
+                            self.cast(dict(ev="fuga", m=i))
+                out["fu"] = m.get("fu")
             g = self.game
             if g and m["play"]:
                 out["tr"] = [r for r in (g.frame(f) for f in m["fr"]) if r]
@@ -297,8 +310,6 @@ class App:
                 v["tune_mode"], v["tune_key"], v["tune_scale"] = 1, *self.song["key"]
             if self.st.s["modo"] == "tocar" if self.song else getattr(self, "oyendo", False):      # la limpieza de voz se come las cuerdas
                 v["denoise"] = 0.0
-                if self.st.s["mode"] != "parlantes":
-                    v["aec"] = 0
             self.eng("voice", m=i, p=v)
             if self.game:
                 self.game.gate[i] = v["gate_db"]
@@ -521,6 +532,7 @@ class App:
         self.prune(sid)
         del vtask
 
+    avisada = None                                       # ya se preguntó si está con parlantes
     marcando = False                                     # alguien está marcando la letra a mano
     ya = {}                                              # últimas canciones preparadas: {id: canción}
 
@@ -969,7 +981,7 @@ class App:
 
     # ---- mensajes de la interfaz -------------------------------------------
     def pub(self):
-        s = {k: v for k, v in self.st.s.items() if k != "parlante"}
+        s = {k: v for k, v in self.st.s.items() if k not in ("parlante", "buscado")}
         s["usdb_pw"] = bool(s["usdb_pw"])
         s["yt"] = cuenta.activa()
         s["yt_exige"] = cuenta.exige()
@@ -1076,7 +1088,7 @@ class App:
         elif c == "set":
             old = json.dumps([s["out"], s["mics"], s["margin"], s["exclusive"]])
             for k, v in m["s"].items():
-                if k in s and k not in ("usdb_pw", "yt", "profiles", "carpetas", "parlante"):
+                if k in s and k not in ("usdb_pw", "yt", "profiles", "carpetas", "parlante", "buscado"):
                     s[k] = v
             self.st.save()
             if json.dumps([s["out"], s["mics"], s["margin"], s["exclusive"]]) != old:
@@ -1110,6 +1122,26 @@ class App:
         elif c == "oir":
             self.oyendo = bool(m["on"])
             self.apply_voice()
+        elif c == "vel" and self.song:
+            v = min(1.0, max(.4, float(m["v"]))) if s["modo"] != "cantar" else 1.0
+            self.eng("vel", v=v)
+            self.cast(dict(ev="vel", v=v))
+        elif c == "buscado":                                  # lo que busca cada perfil, para sugerirle mejor
+            q, p = str(m.get("q", "")).strip()[:80], str(m.get("p") or "")
+            if len(q) > 1 and "http" not in q and self.st.profile(p):
+                d = s["buscado"].setdefault(p, {})
+                n = d.pop(q.lower(), [0, 0])[0]
+                d[q.lower()] = [n + 1, int(time.time())]
+                while len(d) > 150:
+                    d.pop(min(d, key=lambda k: (d[k][0], d[k][1])))
+                self.st.save()
+        elif c == "graba":                                    # el ukelele de la casa, para aprender cómo suena
+            if m.get("on"):
+                self.eng("graba", m=int(m.get("m", 0)))
+            else:
+                d = os.path.join(REC, "instrumento")
+                os.makedirs(d, exist_ok=True)
+                self.eng("graba", path=os.path.join(d, f"{'guitarra' if m.get('i') == 'guitarra' else 'ukelele'} {time.strftime('%Y-%m-%d %H.%M.%S')}.wav"))
         elif c == "tocado":
             self.st.tocado(m)
             self.cast(dict(ev="settings", s=self.pub()))
@@ -1309,12 +1341,66 @@ class App:
             return textos.similar(y, t) + .6 * textos.similar(x, a) - (.8 if re.search("karaoke|live|en vivo|cover", v["title"], re.I) else 0)
         return web.json_response(max(res, key=pt))
 
+    def sugiere(self, q, pid):
+        """Lo suyo primero: lo que ya buscó, lo que cantó y lo que le puede gustar. Devuelve [(texto, por qué)]."""
+        n = textos.norm(q)
+        st = self.st.stats(pid) if pid and self.st.profile(pid) else dict(canciones=[], voz=None)
+        r, ya = [], set()
+
+        def va(t, k):
+            z = textos.norm(t)
+            ws = z.split()
+            if not z or z in ya or n and not all(any(w.startswith(x) for w in ws) for x in n.split()):
+                return
+            ya.add(z)
+            r.append((t, k))
+        hoy = time.time()
+        b = self.st.s["buscado"].get(pid) or {}
+        for t in sorted(b, key=lambda k: -(b[k][0] + 3 / (1 + (hoy - b[k][1]) / 86400)))[:60]:
+            va(t, "buscaste")
+        st["canciones"] = [x for x in st["canciones"] if not str(x["song"]).startswith("ej_")]
+        for x in st["canciones"]:
+            va(re.sub(r"\s*[(\[].*$", "", f"{x['artist']} {textos.clean_title(x['title'])}"), "cantaste")
+        r = r[:5 if n else 4]
+        ya = {textos.norm(t) for t, _ in r}
+        # sus artistas mandan: temas del catálogo de esos artistas, después los de su misma onda y los cómodos para su voz
+        arts, gen = {}, {}
+        for x in st["canciones"]:
+            arts[textos.norm(x["artist"])] = arts.get(textos.norm(x["artist"]), 0) + x["n"]
+        for f in self.st.s["favs"]:
+            if f.get("p") == pid:
+                arts[textos.norm(f.get("artist"))] = arts.get(textos.norm(f.get("artist")), 0) + 2
+        for t in catalogo.TEMAS:
+            if textos.norm(t["artist"]) in arts:
+                for g in t["g"]:
+                    gen[g] = gen.get(g, 0) + arts[textos.norm(t["artist"])]
+        cant = {textos.norm(x["title"]) for x in st["canciones"]}
+        vo = st["voz"]["voces"] if st.get("voz") else ""
+        dia = int(hoy // 86400)
+        c = sorted(enumerate(catalogo.TEMAS), key=lambda x: -(6 * (textos.norm(x[1]["artist"]) in arts) + sum(gen.get(g, 0) for g in x[1]["g"]) / (1 + sum(gen.values()))
+                                                             * 4 + (1 if x[1]["voz"] in vo else 0) - 9 * (textos.norm(x[1]["title"]) in cant) + (x[0] * 7919 + dia * 104729) % 997 / 997))
+        k = len(r)
+        for _, t in c:
+            va(f"{t['artist']} {t['title']}", "te puede gustar")
+            if len(r) - k >= (3 if n else 6):
+                break
+        return r
+
     async def r_suggest(self, r):
+        q, pid = r.query.get("q", "").strip(), r.query.get("p", "")
         try:
-            async with self.http.get("https://suggestqueries.google.com/complete/search", params=dict(client="firefox", ds="yt", q=r.query.get("q", "")), headers=letras.UA) as x:
-                return web.json_response(json.loads(await x.text())[1][:7])
+            mias = [dict(t=t, k=k) for t, k in self.sugiere(q, pid)]
         except Exception:
-            return web.json_response([])
+            traceback.print_exc()
+            mias = []
+        if q:
+            try:
+                async with self.http.get("https://suggestqueries.google.com/complete/search", params=dict(client="firefox", ds="yt", q=q), headers=letras.UA, timeout=aiohttp.ClientTimeout(total=2.5)) as x:
+                    ya = {textos.norm(m["t"]) for m in mias}
+                    mias += [dict(t=t, k="") for t in json.loads(await x.text())[1] if textos.norm(t) not in ya][:7]
+            except Exception:
+                pass
+        return web.json_response(mias[:11])
 
     async def r_video(self, r):
         sid = r.match_info["id"]

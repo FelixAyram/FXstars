@@ -15,7 +15,7 @@ import wave
 import numpy as np
 
 from . import calibrar
-from .dsp import (B, DEC, DEFAULTS, FS, NYIN, PART, Reverb, VoiceState, delay_block, limiter, mix_song, resample_read)
+from .dsp import (B, DEC, DEFAULTS, FS, NYIN, PART, Reverb, VoiceState, delay_block, limiter, mix_song, empalme, SALTO, resample_read)
 from .huella import Armonicos, timbre
 
 RSZ = 1 << 16
@@ -214,6 +214,12 @@ class Engine:
         self.hw = 0
         self.frames = collections.deque(maxlen=4000)
         self.oye = False                       # escuchar un instrumento: acordes y golpes
+        self.vel = 1.0                        # velocidad para practicar: 1 = la del disco
+        self.sigue, self.lq, self.resto = -1, 0, 0.0
+        self.lo, self.li = np.zeros((SALTO, 2), np.float32), np.zeros((SALTO, 2), np.float32)
+        self.fuga = [0.0, 0.0]                # cuánto se oyen los parlantes en cada micrófono: se nota solo, diga lo que diga el modo
+        self.nivel = [1e-9, 1e-9]
+        self.graba = None                     # el instrumento tal cual entra, para aprender cómo suena
         self.directo = True                    # con auriculares: sin limpieza de voz ni anti-eco, que se comen las cuerdas
         self.crudo = np.zeros((2, 47))         # cola del filtro que baja a 16 kHz
         self.fase = [0, 0]
@@ -273,13 +279,27 @@ class Engine:
         suena = self.playing and self.salto is None         # para saltar baja 20 ms, cambia de lugar y vuelve a subir
         song_on = self.playing or self.fade > 0
         if song_on:
-            self.pos, self.fade = mix_song(self.orig, self.inst, self.pos, g["vocal"], g["song"] * self.sgain,
-                                           self.fade, 1 / 960, suena, L, R)
+            if self.vel < .995:
+                if not self.lq:
+                    self.sigue = empalme(self.orig, self.inst, int(self.pos), self.sigue, self.lo, self.li)
+                    self.lq = SALTO // B
+                k = SALTO - self.lq * B
+                n, self.fade = mix_song(self.lo[k:k + B], self.li[k:k + B], 0, g["vocal"], g["song"] * self.sgain, self.fade, 1 / 960, suena, L, R)
+                self.lq -= 1
+                n = n * self.vel + self.resto
+                self.resto = n % 1
+                self.pos = min(len(self.orig), self.pos + int(n))
+            else:
+                self.sigue = -1
+                self.lq = 0
+                self.pos, self.fade = mix_song(self.orig, self.inst, self.pos, g["vocal"], g["song"] * self.sgain,
+                                               self.fade, 1 / 960, suena, L, R)
             if suena and self.pos >= len(self.orig):
                 self.playing = False
                 self.ended = True
         if self.salto is not None and self.fade <= 0:
             self.pos, self.salto = self.salto, None
+            self.sigue, self.lq = -1, 0
         rec = self.rec if song_on else None
         if rec is not None:                         # música y voces por separado: la voz va aunque no salga por los parlantes
             rec["m"].append(np.stack([L, R], 1).astype(np.float32))
@@ -295,6 +315,7 @@ class Engine:
             x = rd.read().copy()
             if self.demo:
                 x = self.fake(i, p0)
+            self.nivel[i] += .15 * (float(np.mean(x * x)) - self.nivel[i])
             if self.cal is not None and self.cal["m"] == i:
                 self.cal["rec"].append(x.copy())
             j = self.hw & (HS - 1)
@@ -312,14 +333,17 @@ class Engine:
             back = self.back[i]
             k = (self.hw - back - B)
             ref = np.take(self.hist, np.arange(k, k + B), axis=1, mode="wrap") if v.p[4] > 0 else self.zero2
-            sp = p0 - self.lat(i) - self.offs[i] * FS / 1000 - 0.029 * FS
-            ti = int((sp + 0.029 * FS) / 480)
+            sp = p0 - (self.lat(i) + self.offs[i] * FS / 1000 + 0.029 * FS) * self.vel
+            ti = int((sp + 0.029 * FS * self.vel) / 480)
             tt = self.targ[i]
             tgt = tt[ti] if 0 <= ti < len(tt) else -1.0
             x0 = x.copy() if self.oye else None
             fresh = v.run(x, ref, tgt)
             if self.oye:
                 self.escucha(i, v, sp, x0)
+            if fresh and self.playing and v.p[4] > 0 and self.hist[:, max(0, (self.hw & (HS - 1)) - B):(self.hw & (HS - 1)) + 1].std() > .004:
+                eco, mic = 10 * math.log10(v.st[19] + 1e-12) - v.p[0], 10 * math.log10(self.nivel[i] + 1e-12)
+                self.fuga[i] += .004 * ((eco > -57 and eco > mic - 13) - self.fuga[i])
             if fresh:
                 self.frames.append((i, sp / FS, v.st[4], v.st[5], v.st[1], 10 * math.log10(v.st[19] + 1e-12), [round(float(x), 3) for x in timbre(v.yh[:NYIN])],
                                     self.arm[i].mide(v.hx, v.he, v.st[4]) if v.p[4] > 0 and hasattr(v, "hx") else None))
@@ -635,6 +659,7 @@ class Engine:
                 self.playing = False
                 time.sleep(0.03)
                 self.pos, self.fade, self.ended, self.salto = 0, 0.0, False, None
+                self.vel = 1.0
             self.orig, self.inst, self.sgain = o[:n], i[:n], float(m.get("gain", 1))
             self.tell(ev="loaded", dur=n / FS)
         elif c == "targets":
@@ -661,6 +686,20 @@ class Engine:
         elif c == "oir":
             self.oye = bool(m["on"])
             self.directo = bool(m.get("directo", True))
+        elif c == "graba":
+            if m.get("m") is not None:
+                self.graba = (int(m["m"]), [])
+            else:
+                g, self.graba = self.graba, None
+                if g and g[1] and m.get("path"):
+                    y = np.concatenate(g[1])
+                    with wave.open(m["path"], "wb") as w:
+                        w.setnchannels(1)
+                        w.setsampwidth(2)
+                        w.setframerate(16000)
+                        w.writeframes((np.clip(y, -1, 1) * 32767).astype("<i2").tobytes())
+        elif c == "vel":
+            self.vel = min(1.0, max(.4, float(m["v"])))
         elif c == "calx":
             self.cal = None
             self.ncal += 1
@@ -685,17 +724,19 @@ class Engine:
             self.tell(ev="error", msg=traceback.format_exc())
         self.tell(ev="saved", path=path, ok=ok)
 
-    def limpio(self):
+    def limpio(self, i=0):
         """¿Se puede escuchar el micrófono tal cual? Con auriculares siempre; con parlantes, solo si no hay música sonando."""
-        return self.directo or not self.playing and self.fade <= 0
+        return self.directo and self.fuga[i] < .3 or not self.playing and self.fade <= 0
 
     def escucha(self, i, v, sp, x):
         y = np.convolve(np.concatenate([self.crudo[i], x]), DEC, "valid")[(-self.fase[i]) % 3::3]
         self.crudo[i] = x[-47:]
         self.fase[i] = (self.fase[i] + B) % 3
-        if not self.limpio():
+        if not self.limpio(i):
             y = v.r16[:((int(v.st[2]) - 1) % 3 + B - int(v.st[2])) // 3]      # 85 u 86 muestras, según cómo cae el diezmado
         n = len(y)
+        if self.graba is not None and self.graba[0] == i and len(self.graba[1]) < 40000:
+            self.graba[1].append(y.astype(np.float32))
         z = self.m16[i]
         z[:-n] = z[n:]
         z[-n:] = y
@@ -704,7 +745,7 @@ class Engine:
         p = self.piso[i]
         self.piso[i] = min(10 ** (-38 / 20), max(10 ** (-80 / 20), p + .03 * (r - p) if r < p else p * 1.0002))
         e[0] += .5 * (r - e[0])
-        t = sp / FS + .029
+        t = sp / FS + .029 * self.vel
         if e[0] > 2.2 * e[1] and e[0] > max(10 ** (-60 / 20), 3.2 * self.piso[i]) and abs(t - e[2]) > .1:
             e[2] = t
             self.golpes.append((i, round(t, 3)))
@@ -712,7 +753,31 @@ class Engine:
 
     GRAVE = 38                                       # primera nota de self.notas
 
-    def croma(self, i):
+    @staticmethod
+    def mono(y, fondo):
+        """Una cuerda sola: (nota, claridad de 0 a 1). Mira el período, no los armónicos: a veces el tercero suena
+        más que la nota misma y parecía otra. Un golpe de teclado o el ventilador dan claridad baja."""
+        y = y - y.mean()
+        n = len(y)
+        F = np.fft.rfft(y, 8192)
+        G = np.maximum(0, 1 - 2.5 * n * fondo / (np.abs(F) ** 2 + 1e-20))
+        G[:36] = 0
+        y = np.fft.irfft(F * G)[:n]
+        L = np.arange(212)
+        e = np.concatenate([[0], np.cumsum(y * y)])
+        d = 2 * np.fft.irfft(np.abs(np.fft.rfft(y, 8192)) ** 2)[:212] / (e[n - L] + e[n] - e[L] + 1e-12)
+        k = 11
+        while k < 208 and d[k] > 0:
+            k += 1
+        q = np.arange(k, 210)
+        q = q[(d[q] > d[q - 1]) & (d[q] >= d[q + 1])]
+        if not len(q) or d[q].max() < .1:
+            return 0.0, 0.0
+        j = q[np.argmax(d[q] > .9 * d[q].max())]
+        a, b, c = d[j - 1:j + 2]
+        return float(69 + 12 * np.log2(16000 / (j + .5 * (a - c) / (a - 2 * b + c + 1e-12)) / 440)), float(min(1, b))
+
+    def croma(self, i, calma=False):
         """Cuánto suena cada una de las doce notas en el micrófono, de 0 a 99. En self.notas, cada nota en su octava."""
         if not hasattr(self, "mapa"):
             from .acordes import _mapa
@@ -722,7 +787,13 @@ class Engine:
             k = np.arange(self.GRAVE, self.GRAVE + 54)
             hz = 440 * 2 ** ((k - 69) / 12)
             self.bandas = [np.flatnonzero(abs(12 * np.log2(f / h)) <= max(.45, 13.2 * np.log2(1 + 1.95 / h))) for h in hz]
+        if not hasattr(self, "fondo"):
+            self.fondo = np.zeros((2, 4097))
         m = np.abs(np.fft.rfft(self.m16[i] * self.han))
+        if calma:                                    # nadie toca: se aprende el ventilador, la compu, la calle
+            self.fondo[i] += .08 * (np.convolve(m * m, np.ones(9) / 9, "same") / 3071.6 - self.fondo[i])
+        m *= np.sqrt(np.maximum(0, 1 - 2.5 * 3071.6 * self.fondo[i] / (m * m + 1e-20)))
+        self.sola = self.mono(self.m16[i][-3072:], self.fondo[i])
         pico = np.zeros(len(m))                      # solo picos: el derrame de la nota de al lado no cuenta
         q = np.flatnonzero((m[1:-1] >= m[:-2]) & (m[1:-1] > m[2:])) + 1
         pico[q] = m[q]
@@ -749,19 +820,21 @@ class Engine:
             fr = []
             while self.frames:
                 fr.append(self.frames.popleft())
-            m = dict(ev="t", pos=max(0.0, ((self.pos if self.salto is None else self.salto) - self.salida()) / FS), play=self.playing, fr=fr,
+            m = dict(ev="t", pos=max(0.0, ((self.pos if self.salto is None else self.salto) - self.salida() * self.vel) / FS), play=self.playing, fr=fr,
                      lv=[[float(v.st[0]), float(v.st[1]), float(v.st[4]) if v.st[5] > .55 or v.st[1] > -48 else 0.0, float(v.st[10])] for v in self.v],
                      pk=float(self.pk), xr=self.xr, load=self.load,
                      lat=[round(self.lat(i) / FS * 1000, 1) if self.readers[i] else None for i in range(2)],
+                     fu=[round(x, 2) for x in self.fuga],
                      un=[r.under if r else 0 for r in self.readers])
             if self.oye:
                 self.nc += 1
                 if self.nc % 5 == 0:
                     i = next((k for k in (0, 1) if self.readers[k]), 0)
-                    li = self.limpio()
+                    li = self.limpio(i)
                     db = 20 * math.log10(float(np.std(self.m16[i][-2720:])) + 1e-7)
-                    m["cr"] = [i, self.croma(i), round(db, 1), -120.0 if li else round(10 * math.log10(self.v[i].st[19] + 1e-12), 1), self.notas,
-                               round(db - 20 * math.log10(self.piso[i]), 1)]
+                    sal = db - 20 * math.log10(self.piso[i])
+                    m["cr"] = [i, self.croma(i, sal < 4), round(db, 1), -120.0 if li else round(10 * math.log10(self.v[i].st[19] + 1e-12), 1), self.notas,
+                               round(sal, 1), round(self.sola[1], 2), round(self.sola[0], 2)]
                 if self.golpes:
                     m["at"] = [self.golpes.popleft() for _ in range(len(self.golpes))]
             if self.ended:

@@ -31,6 +31,12 @@
 - Lee mejor las voces suaves o con mucho aire.
 - Letras: primero busca en USDB (con tu cuenta gratuita) y usa esa partitura. Si es de otra edición del tema, canta con el video para el que la hicieron. Si no hay, elige la mejor de las otras fuentes.
 - Al saltar, la música no se corta y el video vuelve a tiempo enseguida: mientras se acomoda no se muestra.
+- **Barras más claras:** los saltos agudos y graves se ven de verdad, el largo muestra cuánto dura cada nota y una flecha avisa si la que viene sube o baja.
+- **Marielete**, instructora de ukelele y guitarra: explica cada modo, espera y dice qué cuerda y qué traste corregir.
+- Entrada en calor con temporizador, cuenta de tres, velocidad de 40 a 100 %, y botones para volver, avanzar o empezar de nuevo.
+- Si el micrófono escucha los parlantes, la app lo nota y pasa sola a modo Parlantes. Menos ruido de teclado y ventilador.
+- Botón para escuchar tu micrófono, y aviso si quedó casi apagado.
+- "¿Quién sos?" al abrir, sugerencias al buscar, compás visual y otras versiones de cada tema.
 
 Si ya tenías la app, instalá esta encima: tus perfiles, puntajes y grabaciones se conservan.
 

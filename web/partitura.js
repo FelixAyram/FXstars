@@ -25,7 +25,7 @@ function parecido(a) {
 }
 const facilon = () => ["muyfacil", "facil"].includes(TOC.niv || "muyfacil");
 /* guarda cómo le gusta practicar */
-const TOCG = ["vista", "niv", "esp", "ras", "linea"], guardaT = () => { try { localStorage.toc = JSON.stringify(TOCG.reduce((o, k) => { o[k] = TOC[k]; return o }, {})) } catch (e) { } };
+const TOCG = ["vista", "niv", "esp", "ras", "linea", "verRas", "instr", "voz", "abre", "calor", "vel", "sube"], guardaT = () => { try { localStorage.toc = JSON.stringify(TOCG.reduce((o, k) => { o[k] = TOC[k]; return o }, {})) } catch (e) { } };
 try { Object.assign(TOC, JSON.parse(localStorage.toc || "{}")) } catch (e) { }
 
 /* escuchar el rasgueo elegido con el acorde de ahora */
@@ -40,7 +40,7 @@ const COLA = ["#e58aa6", "#e9b44c", "#7fb87a", "#6fa8d6", "#a98bd0", "#e08e5f", 
 function armaPart(c) {
   const ns = song.lines.flatMap(l => { let ant = " "; return l.notes.map(n => { const x = (n.x || "").replace(/~/g, ""), g = /^\s/.test(x) || /\s$/.test(ant); if (x) ant = x; return { s: n.s, e: n.e, p: n.p, x: x.trim(), g } }) }).sort((a, b) => a.s - b.s), ps = ns.filter(n => n.p != null).map(n => n.p).sort((a, b) => a - b), o = 12 * Math.round((71 - (ps[ps.length >> 1] || 71)) / 12); ns.forEach(n => { if (n.p != null) n.p = Math.round(n.p + o) }); if (!S.partir) { let u = null; ns.forEach((n, i) => { if (!n.x) return; if (n.g || !u) u = n; else { u.x += n.x; n.x = "" } }) }
   const nom = [...new Set(TOC.l.map(a => a[4] + "|" + a[3]))]; TOC.pa = { ns, col: nom.reduce((r, k, i) => { r[k] = COLA[i % COLA.length]; return r }, {}) };
-  const cv = h("canvas", { id: "parcv", role: "img", "aria-label": "Partitura con los acordes arriba, la melodía en el pentagrama y la letra abajo" }); cv.onclick = e => { const b = cv.getBoundingClientRect(); if (e.clientY - b.top > b.height - 40) seek((e.clientX - b.left - 12) / (b.width - 24) * song.dur) }; c.append(cv, h("div", { id: "ras" }));
+  const cv = h("canvas", { id: "parcv", role: "img", "aria-label": "Partitura con los acordes arriba, la melodía en el pentagrama y la letra abajo" }); cv.onclick = e => { const b = cv.getBoundingClientRect(); if (e.clientY - b.top > b.height - 40) seek((e.clientX - b.left - 12) / (b.width - 24) * song.dur) }; c.append(cv); if (TOC.verRas !== false) c.append(h("div", { id: "ras" }));
 }
 function redondo(x, a, b, w, h1, r) { r = Math.min(r, w / 2, h1 / 2); if (w <= 0) return; x.beginPath(); x.moveTo(a + r, b); x.arcTo(a + w, b, a + w, b + h1, r); x.arcTo(a + w, b + h1, a, b + h1, r); x.arcTo(a, b + h1, a, b, r); x.arcTo(a, b, a + w, b, r); x.closePath() }
 function mastil(x, l, a, b, w, al, tinta) {      // diagrama chiquito adentro del bloque
