@@ -29,6 +29,26 @@ GUSTOS = dict(gorro=("antenas", "flores", "hongo", "corona", "monio", "orejas", 
               letra=("chica", "normal", "grande"), nivel=("", *NIVELES))
 
 
+CELULAR = ("wo mic", "droidcam", "iriun", "ivcam", "audiorelay")      # el celular como micrófono: manda por wifi y pierde pedacitos
+VOZ_CELU = dict(denoise=.1, gate_db=-52.0, eq_low=0.0, eq_mid=1.0, eq_high=1.5, deess=.3, comp_ratio=2.5, hpf=90.0, agc=.8, aec_supp=.7)
+
+
+def celular(nombre):
+    return any(x in (nombre or "").lower() for x in CELULAR)
+
+
+def suaviza(p):
+    """El teléfono ya limpia y comprime la voz: hacerlo otra vez la deja metálica y se come sílabas."""
+    p = dict(p)
+    p["denoise"] = min(p.get("denoise", .1), .2)
+    p["gate_db"] = min(p.get("gate_db", -52.0), -46.0)
+    for k, t in (("eq_low", 2), ("eq_mid", 2), ("eq_high", 2)):
+        p[k] = max(-3.0, min(float(t), p.get(k, 0.0)))
+    p["comp_ratio"] = min(p.get("comp_ratio", 2.5), 2.8)
+    p["agc"] = min(p.get("agc", .8), .8)
+    return p
+
+
 def base_settings():
     return dict(profiles=[dict(id="p1", name="Jugador 1", color=COLORS[0], icon="🎤", xp=0),
                           dict(id="p2", name="Jugador 2", color=COLORS[1], icon="🎧", xp=0)],
@@ -65,6 +85,10 @@ class Store:
                 x.setdefault("p", yo)
             if not isinstance(self.s["rt"], list):
                 self.s["rt"] = [0, 0]
+            self.s["rt"] = [x if -5 < x < 1000 else 0 for x in self.s["rt"]]      # un retardo imposible corría la voz casi un segundo
+            for i, m in enumerate(self.s["mics"]):               # una sola vez: el celular ya procesa la voz, no hay que hacerlo de nuevo
+                if celular(m.get("dev")) and not self.s["voice"][i].get("celu"):
+                    self.s["voice"][i].update(VOZ_CELU, celu=1)
             for i, c in enumerate(self.s["calib"]):  # calibrado con el micrófono dormido: midió silencio puro y abrió todo
                 if c and (c.get("snr") or 0) > 85:
                     self.s["voice"][i].update(gain=3.0, gate_db=-46.0, denoise=.2, eq_low=0.0, eq_mid=1.0, eq_high=2.0, hpf=90.0, aec_supp=.4)

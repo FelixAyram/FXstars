@@ -347,9 +347,24 @@ def split_duet(lines, n, partes=True):
         return [dict(l, who=0) for l in lines]
     if n == 2 and partes and len({l["who"] for l in lines} & {1, 2}) == 2:
         return lines
+    if len({l.get("np") for l in lines}) >= 3:       # por estrofas enteras; el estribillo, todos juntos
+        trozos = []
+        for l in lines:
+            if not trozos or trozos[-1][0].get("np") != l.get("np") or len(trozos[-1]) >= 4 and l["s"] - trozos[-1][-1]["e"] > 2.5:
+                trozos.append([])
+            trozos[-1].append(l)
+        out, w, coro = [], 0, sum(len(t) for t in trozos if t[0].get("pt") == "estribillo")
+        for t in trozos:
+            junto = t[0].get("pt") == "estribillo" and coro < .6 * len(lines)
+            m = [t] if junto or len(t) < 6 else [t[:len(t) // 2], t[len(t) // 2:]]
+            for q in m:
+                out += [dict(l, who=0 if junto else w + 1) for l in q]
+                w = w if junto else (w + 1) % n
+        if len({l["who"] for l in out} - {0}) == n:
+            return out
     out, w, last, k = [], 0, None, 0
-    for l in lines:                                 # alterna cada 2 versos o en las pausas
-        if last is not None and (k >= 2 or l["s"] - last > 4):
+    for l in lines:                                 # sin partes marcadas: alterna cada 4 versos o en las pausas
+        if last is not None and (k >= 4 or l["s"] - last > 4):
             w, k = (w + 1) % n, 0
         out.append(dict(l, who=w + 1))
         k += 1

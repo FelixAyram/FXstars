@@ -21,7 +21,7 @@ from . import actualizar, analysis as an
 from . import acordes, rivales, ayuda, mundo, calibrar, cancion, catalogo, cuenta, ejercicios, engine, letras, partes, sincro, textos, ultrastar, voz
 from . import youtube as yt
 from . import EMPAQUETADO, HERE, MOVIL, VERSION, movil
-from .datos import COLORS, NIVELES, PUNTAJE, Store, seal, unseal
+from .datos import COLORS, NIVELES, PUNTAJE, Store, celular, seal, suaviza, unseal
 from .huella import Huella, Modelo, silabas_disco
 from .juego import Game, dificultad
 
@@ -248,7 +248,7 @@ class App:
                     if MOVIL:
                         s.setdefault("rtr", {})[self.devices["ruta"]] = m["base"]
                 if m.get("full"):                # la prueba completa deja todo configurado
-                    s["voice"][i] = {**s["voice"][i], **m["p"]}
+                    s["voice"][i] = {**s["voice"][i], **(suaviza(m["p"]) if celular(s["mics"][i]["dev"]) else m["p"])}
                     if not MOVIL:
                         s["mode"] = m["modo"]
                     s["margen"][i] = m["med"].get("margen", -9)

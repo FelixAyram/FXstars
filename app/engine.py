@@ -15,6 +15,7 @@ import wave
 import numpy as np
 
 from . import calibrar
+from .datos import celular
 from .dsp import (B, DEC, DEFAULTS, FS, NYIN, PART, Reverb, VoiceState, delay_block, empalmar, limitar, limiter, mix_guia, mix_song, empalme, SALTO, resample_read)
 from .huella import Armonicos, timbre
 
@@ -68,7 +69,6 @@ PRUEBA = np.concatenate([np.sin(2 * np.pi * f * np.arange(9600) / FS) * np.exp(-
                          for f in (523.25, 659.26, 783.99)])
 
 
-CELULAR = ("wo mic", "droidcam", "iriun", "ivcam", "audiorelay")      # el celular como micrófono: manda por wifi y pierde pedacitos
 
 
 class Input:
@@ -80,7 +80,7 @@ class Input:
         self.ring = np.zeros((3, RSZ))         # 0 mezcla, 1 izq, 2 der
         self.w = 0
         self.emp = np.zeros((2, 5))            # empalme de los saltos, por canal
-        self.celu = any(x in info["name"].lower() for x in CELULAR)
+        self.celu = celular(info["name"])
         self.techo = 0                         # bloques que llegaron ya recortados
         self.sd, self.dev, self.ex = sd, dev, exclusive
         self.abrir()
@@ -119,6 +119,9 @@ class Input:
             pass
 
 
+CAE = .985 ** np.arange(B)
+
+
 class Reader:
     """Lee un Input al ritmo de la salida, corrigiendo la deriva entre relojes.
 
@@ -134,9 +137,23 @@ class Reader:
         self.under = 0
         self.saltos = 0                        # veces que cambió el retardo de golpe
         self.f0 = []
+        self.lleno = 0                         # bloques seguidos con demasiado guardado
+        self.fin, self.corr = (0.0, 0.0), 0.0  # últimas muestras y empalme al saltar
         self.buf = np.zeros(B)
 
     def read(self):
+        s = self.saltos
+        y = self.leer()
+        if self.saltos != s and self.r is not None:            # cambió de lugar: sigue la onda desde donde venía
+            a, b = self.fin
+            self.corr += b + .5 * (b - a) - (y[0] + self.corr)
+        self.fin = float(y[-2]) + self.corr * .985 ** (B - 2), float(y[-1]) + self.corr * .985 ** (B - 1)
+        if abs(self.corr) > 1e-6:
+            y += self.corr * CAE
+            self.corr *= .985 ** B
+        return y
+
+    def leer(self):
         w = self.i.w
         if self.r is None:
             if w < B + self.margin + 1500:
@@ -162,13 +179,24 @@ class Reader:
             self.f0.append(f)
             if len(self.f0) >= self.PRUEBA:
                 q = min(self.f0) - B - 64 - self.margin / 3
-                self.r = min(self.r + q, w - B - 4.0)
-                self.fill = self.meta = float(np.mean(self.f0)) - q
-                self.f0 = None
+                r = min(self.r + q, w - B - 4.0)
+                meta = float(np.mean(self.f0)) - (r - self.r)
                 self.saltos += 1
+                if meta > B + self.margin + 3840:              # justo se trabó y largó todo junto: ese segundo no sirve de medida
+                    self.r = float(max(4, w - B - self.margin - 960))
+                    self.fill, self.f0 = w - self.r, []
+                else:
+                    self.r, self.fill, self.meta, self.f0 = r, meta, meta, None
         else:
             self.fill += 0.004 * (f - self.fill)
             e = self.fill - self.meta
+            self.lleno = self.lleno + 1 if e > 1440 else 0     # quedó 30 ms de más y no afloja: se pone al día de una vez
+            if self.lleno > self.PRUEBA:
+                self.r += e
+                self.fill = self.meta
+                self.lleno = 0
+                self.saltos += 1
+                e = 0.0
             self.drift = max(-4e-4, min(4e-4, self.drift + 6e-11 * e))
             rate += self.drift + max(-3e-4, min(3e-4, 1e-6 * e))
         self.q = (self.r, rate)
@@ -707,6 +735,9 @@ class Engine:
                         continue
                     C[i], q = self.retardo(i, C[i])
                     if q is not None and u[i] is not None and abs(q - u[i]) < 40 and not 200 < q - self.back[i] < 1500:
+                        if not -240 < q - r.fill < FS:         # menos que nada no puede ser: el colchón cambió mientras medía
+                            u[i] = None
+                            continue
                         self.rt[i] = q - r.fill or 1.0
                         self.tell(ev="rt", m=i, ms=self.rt[i] / FS * 1000)
                     u[i] = q
@@ -756,6 +787,8 @@ class Engine:
                 if v > b:
                     r = calibrar.sellar(r, x[b:v], c["sig"][b:v])
                 lag = r["med"]["lag"]
+            if lag is not None and not -240 < lag - getattr(self.readers[i], "fill", B) < FS:
+                lag = None
             if lag is not None:
                 fill = getattr(self.readers[i], "fill", B)
                 self.rt[i] = lag - fill or 1.0
@@ -788,7 +821,7 @@ class Engine:
         elif c == "offs":
             self.offs[m["m"]] = float(m["ms"])
         elif c == "rt":
-            self.rt = [float(x) * FS / 1000 for x in m["ms"]]
+            self.rt = [float(x) * FS / 1000 if -5 < x < 1000 else 0.0 for x in m["ms"]]
         elif c == "load":
             o = np.memmap(m["orig"], np.float32, "r").reshape(-1, 2)
             i = np.memmap(m["inst"], np.float32, "r").reshape(-1, 2) if m.get("inst") else o
