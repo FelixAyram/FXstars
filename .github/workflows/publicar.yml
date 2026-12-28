@@ -1,4 +1,4 @@
-# En la rama android arma y prueba todo. Al subir una etiqueta v1.2.3: arma y prueba el .exe y el APK en máquinas limpias, y publica todo junto.
+# En la rama android arma y prueba todo. Al subir una etiqueta v1.2.3: arma y prueba el .exe en una máquina limpia y lo publica. El APK se publica aparte (la última versión es la 1.3.0).
 name: Publicar
 on:
   push:
@@ -35,20 +35,19 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: {name: windows, path: dist/Karaoke-Fstars-*.*, compression-level: 0}
   android:
+    if: github.ref_type != 'tag'
     uses: ./.github/workflows/android.yml
   publicar:
     if: github.ref_type == 'tag'
-    needs: [windows, android]
+    needs: [windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: {name: windows, path: dist}
-      - uses: actions/download-artifact@v4
-        with: {name: apk, path: dist}
       - name: Publicar la versión
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cd dist && mv karaoke.apk Karaoke-Fstars.apk && ls -lh && sha256sum Karaoke-Fstars* > SHA256.txt
-          gh release create "$GITHUB_REF_NAME" Karaoke-Fstars.apk Karaoke-Fstars-Instalador.exe Karaoke-Fstars-Portable.zip SHA256.txt --title "Karaoke Fstars $GITHUB_REF_NAME" --notes-file ../empaquetar/novedades.md
+          cd dist && ls -lh && sha256sum Karaoke-Fstars* > SHA256.txt
+          gh release create "$GITHUB_REF_NAME" Karaoke-Fstars-Instalador.exe Karaoke-Fstars-Portable.zip SHA256.txt --title "FXstars $GITHUB_REF_NAME" --notes-file ../empaquetar/novedades.md

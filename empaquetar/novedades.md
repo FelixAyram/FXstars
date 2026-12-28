@@ -49,7 +49,7 @@ Si ya tenías la app, instalá esta encima: tus perfiles, puntajes y grabaciones
 
 ### Android
 
-**Karaoke-Fstars.apk**: abrilo desde el celular. Android te va a pedir permiso para instalar apps desde el navegador, porque no viene de Play Store.
+Esta versión es solo para Windows. Para el celular sigue disponible la [1.3.0](https://github.com/FelixAyram/Karaoke-Fstars/releases/download/v1.3.0/Karaoke-Fstars.apk).
 
 ### Windows
 
