@@ -40,6 +40,7 @@
 - **Micrófono más limpio al cantar con parlantes**: se fue la interferencia que hacía el cancelador de eco y queda mucho menos eco de fondo.
 - **Celular como micrófono (WO Mic)**: los pedacitos que se pierden ya no hacen clic, y te avisa si la voz llega saturada. Cantar de a dos tampoco raspa en la grabación.
 - **Dúos claros**: una sola letra en orden, con el nombre y el color de quien canta cada verso, aviso de «te toca» con cuenta regresiva y el estribillo juntos.
+- **Grabaciones sin el cantante**: queda tu voz bien adelante con la pista de fondo, aunque al cantar escuches la voz original. El volumen de la música en la grabación se elige en Ajustes.
 - "¿Quién sos?" al abrir, sugerencias al buscar, compás visual y otras versiones de cada tema.
 
 Si ya tenías la app, instalá esta encima: tus perfiles, puntajes y grabaciones se conservan.

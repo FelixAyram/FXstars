@@ -8,6 +8,7 @@ import re
 import secrets
 import shutil
 import threading
+import tempfile
 import time
 import traceback
 import webbrowser
@@ -18,7 +19,7 @@ import numpy as np
 from aiohttp import WSMsgType, web
 
 from . import actualizar, analysis as an
-from . import acordes, rivales, ayuda, mundo, calibrar, cancion, catalogo, cuenta, ejercicios, engine, letras, partes, sincro, textos, ultrastar, voz
+from . import acordes, rivales, ayuda, mundo, calibrar, cancion, catalogo, cuenta, ejercicios, engine, letras, partes, pista, sincro, textos, ultrastar, voz
 from . import youtube as yt
 from . import EMPAQUETADO, HERE, MOVIL, VERSION, movil
 from .datos import COLORS, NIVELES, PUNTAJE, Store, celular, seal, suaviza, unseal
@@ -930,10 +931,16 @@ class App:
             fn = re.sub(r'[<>:"/\\|?*]', "", f"{s['artist']} - {s['title']} {time.strftime('%Y-%m-%d %H.%M')}.{'m4a' if MOVIL else 'wav'}")
             path = os.path.join(REC, fn)
             w = self.wait("saved")
-            self.eng("save", path=path)
+            crudo = path if MOVIL else os.path.join(tempfile.gettempdir(), f"fxstars-{os.getpid()}-{int(time.time() * 1000)}.npz")
+            meta = os.path.join(os.path.dirname(s["a48"]), f"melodia{an.VER}.npz") if s.get("a48") else None
+            k, mus = self.kwant, self.st.s["recmus"]
+            self.eng("save", path=crudo, mus=mus)
             r = await asyncio.wait_for(w, 90)
-            if r["ok"] and not MOVIL:                # comprimida ocupa diez veces menos
-                path = await self.loop.run_in_executor(self.pool, yt.comprimir, path)
+            if r["ok"] and not MOVIL:                # sin el cantante, mezclada y comprimida, en otro proceso
+                p = mp.get_context("spawn").Process(target=pista.arma, args=(crudo, path, meta, k, True))
+                p.start()
+                await self.loop.run_in_executor(self.pool, p.join, 240)
+                path = next((x for x in (path[:-4] + ".m4a", path) if os.path.exists(x)), None) if not p.is_alive() else None
             self.recpath = path if r["ok"] else None
         except Exception:
             traceback.print_exc()
@@ -1033,7 +1040,7 @@ class App:
                 asyncio.ensure_future(self.get_info(m["id"])).add_done_callback(lambda f: f.cancelled() or f.exception())
         elif c == "play":
             if s["record"] and self.pos < 1 and not self.marcando:
-                self.eng("rec", on=True, en=REC)
+                self.eng("rec", on=True, en=REC, mono=bool((self.song or {}).get("mono")))
             self.eng("play")
         elif c == "pause":
             self.eng("pause")
@@ -1047,7 +1054,7 @@ class App:
             self.build()
             self.eng("rec", on=False, en=REC)
             if not m.get("quieto"):
-                self.eng("rec", on=bool(s["record"]), en=REC)
+                self.eng("rec", on=bool(s["record"]), en=REC, mono=bool((self.song or {}).get("mono")))
                 self.eng("play")
         elif c == "seek":
             self.eng("seek", t=float(m["t"]))

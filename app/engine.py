@@ -27,25 +27,31 @@ DRY = 864               # demora propia del procesado de la voz (18 ms, medida e
 def mix_rec(r, g):
     """Mezcla final: cada voz se adelanta su latencia para caer justo sobre la música que
     escuchabas al cantar, se iguala con el volumen de la música y se le ponen los efectos."""
-    M = np.concatenate(r["m"]).astype(np.float64)
+    M = (r["m"] if isinstance(r["m"], np.ndarray) else np.concatenate(r["m"])).astype(np.float64)
     n = len(M) // B
     M = M[:n * B]
     rms = lambda x: np.sqrt((x.reshape(n, -1) ** 2).mean(1))
     send, dels = np.zeros(n * B), np.zeros(n * B)
+    base, canta = rms(M), np.zeros(n, bool)
+    M *= r.get("mus", .75)                        # la música un poco atrás: lo que importa es quien canta
     for i in (0, 1):
         if not r["lat"][i]:
             continue
         z = np.zeros((B, 2), np.float32)
-        V = np.concatenate([b[i] if b[i] is not None else z for b in r["v"][:n]]).astype(np.float64)
+        V = (r["v"][i][:n * B] if isinstance(r["v"], np.ndarray) else np.concatenate([b[i] if b[i] is not None else z for b in r["v"][:n]])).astype(np.float64)
         k = int(max(0, np.median(r["lat"][i]) + DRY))
         V = np.concatenate([V[k:], np.zeros((min(k, len(V)), 2))])
         a = rms(V[:, 0])
         on = a > max(10 ** (-46 / 20), a.max() * .06)
         if not on.any():
             continue
-        mus = np.sqrt((rms(M)[on] ** 2).mean())
+        canta |= on
+        mus = np.sqrt((base[on] ** 2).mean())
         voz = np.sqrt((a[on] ** 2).mean())
-        V *= min(6.0, max(.2, 1.15 * max(mus, .03) / voz))
+        V *= min(6.0, max(.2, 1.3 * max(mus, .03) / voz))
+        ab = np.convolve(on, np.ones(75), "same") > 0       # entre frase y frase baja solo: ahí nada más hay parlante y ambiente
+        ab = np.convolve(np.r_[np.full(18, ab[0]), ab, np.full(18, ab[-1])], np.ones(37) / 37, "valid")
+        V *= np.interp(np.arange(n * B), np.arange(n) * B + B / 2, .2 + .8 * ab)[:, None]
         pan, rev, dly = r["p"][i]
         M[:, 0] += V[:, 0] * min(1.0, 1 - pan)
         M[:, 1] += V[:, 0] * min(1.0, 1 + pan)
@@ -59,7 +65,10 @@ def mix_rec(r, g):
         rv.run(send[q], g["rev_size"], g["rev_damp"], L[q], R[q])
         if eco:
             delay_block(dels[q], dl, dls, g["del_time"], g["del_fb"], L[q], R[q])
-    return limitar(np.stack([L, R], 1))
+    y = np.stack([L, R], 1)
+    if canta.any():                                # siempre a un volumen parejo, suene como suene el tema
+        y *= min(3.0, max(.5, .15 / (np.sqrt((rms(y)[canta] ** 2).mean()) + 1e-9)))
+    return limitar(y)
 
 
 HAN = np.hanning(1 << 17)
@@ -415,7 +424,14 @@ class Engine:
             self.guia(oi, p0, f0, lento)
         rec = self.rec if song_on else None
         if rec is not None:                         # música y voces por separado: la voz va aunque no salga por los parlantes
-            rec["m"].append(np.stack([L, R], 1).astype(np.float32))
+            y = np.zeros((2, B))                    # siempre sin el cantante, aunque por el parlante sí se lo escuche
+            vr = .3 if rec.get("mono") else 0.0     # en un disco mono la pista sola queda hueca: un poco del original le devuelve cuerpo
+            if lento is None:
+                mix_song(self.orig, self.inst, int(p0), vr, self.sgain, f0, 1 / 960, suena, y[0], y[1])
+            else:
+                mix_song(self.lo[lento:lento + B], self.li[lento:lento + B], 0, vr, self.sgain, f0, 1 / 960, suena, y[0], y[1])
+            rec["m"].append(y.T.astype(np.float32))
+            rec["pos"].append(p0)
             nv = [None, None]
             rec["v"].append(nv)
         send = self.send
@@ -850,10 +866,10 @@ class Engine:
             self.pos, self.salto = 0, None
             self.targ = [np.full(1, -1.0)] * 2
         elif c == "rec":
-            self.rec = dict(m=[], v=[], lat=[[], []], p=[None, None]) if m["on"] else None
+            self.rec = dict(m=[], v=[], pos=[], lat=[[], []], p=[None, None], mono=m.get("mono")) if m["on"] else None
         elif c == "save":
             r, self.rec = self.rec, None            # aparte: armar la grabación tarda y no tiene que trabar lo demás
-            threading.Thread(target=self.guardar, args=(r, m["path"], dict(self.g)), daemon=True).start()
+            threading.Thread(target=self.guardar, args=(r, m["path"], dict(self.g), m.get("mus", .75)), daemon=True).start()
         elif c == "oir":
             self.oye = bool(m["on"])
             self.directo = bool(m.get("directo", True))
@@ -880,16 +896,19 @@ class Engine:
             self.stop_streams()
             sys.exit(0)
 
-    def guardar(self, r, path, g):
+    def guardar(self, r, path, g, mus):
+        """Deja la música y las voces por separado; la mezcla la hace otro proceso (pista.arma)."""
         ok = bool(r and r["m"])
         try:
             if ok:
-                y = (np.clip(mix_rec(r, g), -1, 1) * 32767).astype("<i2")
-                with wave.open(path, "wb") as w:
-                    w.setnchannels(2)
-                    w.setsampwidth(2)
-                    w.setframerate(FS)
-                    w.writeframes(y.tobytes())
+                n = min(len(r["m"]), len(r["v"]))
+                V = np.zeros((2, n * B, 2), np.float32)
+                for j, nv in enumerate(r["v"][:n]):
+                    for i in (0, 1):
+                        if nv[i] is not None:
+                            V[i, j * B:j * B + B] = nv[i]
+                with open(path, "wb") as h:
+                    np.savez(h, m=np.concatenate(r["m"][:n]), v=V, r=np.array(dict(lat=r["lat"], p=r["p"], pos=r["pos"][:n], mus=mus, g=g), object))
         except Exception:
             ok = False
             self.tell(ev="error", msg=traceback.format_exc())

@@ -56,7 +56,7 @@ def base_settings():
                 mode="auriculares", exclusive=False, margin=384, rt=[0, 0], voice=[{}, {}],
                 mix=dict(song=.8, master=.9, vocal=.15, rev_size=.5, rev_damp=.35, del_time=.28, del_fb=.3),
                 offs=[0, 0], level="normal", duet="duelo", quality=720, dim=.3, bleed=True, folders=[],
-                favs=[], usdb_user="", usdb_pw="", yt="", auto=True, cache_gb=4, record=True, first=True, spkvoz=False, skip=True, calib=[None, None],
+                favs=[], usdb_user="", usdb_pw="", yt="", auto=True, cache_gb=4, record=True, recmus=.75, first=True, spkvoz=False, skip=True, calib=[None, None],
                 turnos=False, grupo=[], saltar=False, corte=True, fx=.7, musica=.35, botones=.6, intro=True, estilo="pradera", pastel=True, margen=[-9, -9], carpetas=[],
                 modo="cantar", inst="ukelele", texto=1.15, vozmia=True, latino=False, nombres=True, partir=False, competi=False, parlante=[None, None],
                 rival="", album=[], cuarta=True, vozmeme=True, tema="claro",
