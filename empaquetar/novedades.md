@@ -1,4 +1,14 @@
-## Novedades
+## Lo nuevo de la 1.5.0
+
+- **Volúmenes después de cantar:** al terminar, y también en Grabaciones, regulás tu voz, la del cantante, el instrumental y la música, y guardás la mezcla. Sirve para lo que grabes desde esta versión.
+- **Guitarra eléctrica por cable (en prueba):** en Tocar, la app puede escuchar la guitarra por la entrada de línea en lugar del micrófono.
+- **Aplausos nuevos**, cortos, suaves y variados.
+- **Las portadas vuelven a cargar**, y la imagen del inicio ya no cambia a mitad de la presentación.
+- **Menos uso del procesador** en los menús, ícono nuevo y arreglos.
+
+**Si venís de una versión anterior**, esta vez bajá el instalador de acá abajo y abrilo encima: el proyecto cambió de dirección y la app vieja no puede actualizarse sola. Las próximas sí se instalan solas.
+
+## Lo que ya traía la 1.4.0
 
 **Karaoke Fstars ahora se llama FXstars**, con un bosque nuevo, otro ícono y Melisa, el hada que ayuda.
 
