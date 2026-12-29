@@ -23,7 +23,7 @@ function festejo(p, t) {
   const v = $("#festejo"); if (v) v.remove(); const mia = CHIBI.de(p), l = CHIBI.lista.filter(k => k !== mia).slice(0, 11), F = S.festejo || {}, e = h("div", { id: "festejo", onclick: () => cierra(), role: "status" }), cierra = () => { e.classList.add("sale"); setTimeout(() => e.remove(), 700) };
   if (F.gif) { e.classList.add("gif"); e.style.backgroundImage = `url("/api/festejo?f=gif&k=${K}&t=${F.gif}")`; e.append(h("div", { c: "fcart" }, h("b", {}, "¡Felicitaciones!"), h("span", {}, t))) }
   else e.append(h("div", { c: "fsuelo" }), h("div", { c: "fronda" }, l.map((k, i) => { const g = i / l.length * Math.PI * 2 + Math.PI / 2, x = Math.cos(g), y = Math.sin(g), c = CHIBI.el(k, i % 3 ? "feliz" : "amor", "aplaude", 118); return h("div", { c: "funo", style: `left:${50 + x * 42}%;top:${52 + y * 33}%;z-index:${10 + Math.round(y * 9)};--d:${.35 + i * .33}s;transform:translate(-50%,-50%) scale(${.86 + y * .16})` }, h("em", {}, i % 4 === 3 ? "¡Bien ahí!" : "¡Felicitaciones!"), c, h("span", { c: "clap" })) }), h("div", { c: "fvos" }, CHIBI.el(mia, "amor", "salta", 170), h("b", {}, p.name))), h("div", { c: "fcart" }, h("b", {}, t)));
-  document.body.append(e); SND.yei(); setTimeout(() => e.isConnected && cierra(), 8200);
+  document.body.append(e); SND.festejo(); setTimeout(() => e.isConnected && cierra(), 8200);
 }
 
 /* ---------- ranking ---------- */

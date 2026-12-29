@@ -43,7 +43,7 @@ const teclado = (a, b, on = [], fn) => { const bl = [], T = h("div", { c: "tecla
 const AF = { v: "afinador", r: 0, t: 0, oct: 60, hist: [], corre: 0, bpm: 90 };
 const micA = () => S.mics[0].on ? 0 : 1, dormir = ms => new Promise(r => setTimeout(r, ms));
 /* con parlantes, la app no se escucha a sí misma: espera a que termine el instrumento */
-afinar.oye = m => { const l = m.lv[micA()], T = performance.now(); let x = l ? l[2] : 0; if (S.mode === "parlantes" && T < INS.hasta + 250) x = 0; AF.x = x; AF.hist.push([T, x]); while (AF.hist.length && T - AF.hist[0][0] > 6000) AF.hist.shift(); AF.fr && x > 0 && AF.fr.push([T, x]) };
+afinar.oye = m => { const l = m.lv[micA()], T = performance.now(); let x = l ? l[2] : 0; if (S.mode === "parlantes" && T < INS.hasta + 250) x = 0; if (lin() && tocOn()) x = CABLE.nota(); AF.x = x; AF.hist.push([T, x]); while (AF.hist.length && T - AF.hist[0][0] > 6000) AF.hist.shift(); AF.fr && x > 0 && AF.fr.push([T, x]) };
 const vivo = n => n === AF.corre && view === "home" && $("#afinar").classList.contains("on");
 /* espera que cantes `seg` segundos y mide contra la nota pedida */
 async function escucha(n, m, seg, tope, libre, avisa) {

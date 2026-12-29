@@ -6,6 +6,7 @@ import collections
 import gc
 import math
 import os
+import re
 import sys
 import threading
 import time
@@ -25,15 +26,24 @@ DRY = 864               # demora propia del procesado de la voz (18 ms, medida e
 
 
 def mix_rec(r, g):
-    """Mezcla final: cada voz se adelanta su latencia para caer justo sobre la música que
-    escuchabas al cantar, se iguala con el volumen de la música y se le ponen los efectos."""
+    m, v, _ = capas(r, g)
+    return limitar(m + v)
+
+
+def capas(r, g):
+    """Las partes de la mezcla final por separado: (pista sin cantante, voces con sus efectos, cantante del disco). cada voz se adelanta su latencia para caer justo sobre la música que
+    escuchabas al cantar, se iguala con el volumen de la música y se le ponen los efectos. Sumadas dan la mezcla."""
     M = (r["m"] if isinstance(r["m"], np.ndarray) else np.concatenate(r["m"])).astype(np.float64)
     n = len(M) // B
     M = M[:n * B]
     rms = lambda x: np.sqrt((x.reshape(n, -1) ** 2).mean(1))
     send, dels = np.zeros(n * B), np.zeros(n * B)
     base, canta = rms(M), np.zeros(n, bool)
+    O = r["o"][:n * B].astype(np.float64) / 32767 * 2 - M if r.get("o") is not None else None     # lo que tiene el disco y no la pista
     M *= r.get("mus", .75)                        # la música un poco atrás: lo que importa es quien canta
+    if O is not None:
+        O *= r.get("mus", .75)
+    W = np.zeros_like(M)
     for i in (0, 1):
         if not r["lat"][i]:
             continue
@@ -53,11 +63,11 @@ def mix_rec(r, g):
         ab = np.convolve(np.r_[np.full(18, ab[0]), ab, np.full(18, ab[-1])], np.ones(37) / 37, "valid")
         V *= np.interp(np.arange(n * B), np.arange(n) * B + B / 2, .2 + .8 * ab)[:, None]
         pan, rev, dly = r["p"][i]
-        M[:, 0] += V[:, 0] * min(1.0, 1 - pan)
-        M[:, 1] += V[:, 0] * min(1.0, 1 + pan)
+        W[:, 0] += V[:, 0] * min(1.0, 1 - pan)
+        W[:, 1] += V[:, 0] * min(1.0, 1 + pan)
         send += V[:, 1] * rev
         dels += V[:, 1] * dly
-    L, R = M[:, 0].copy(), M[:, 1].copy()
+    L, R = W[:, 0].copy(), W[:, 1].copy()
     rv, eco = Reverb(), bool(dels.any())
     dl, dls = np.zeros((2, FS * 2)), np.array([float(FS * 2)])
     for j in range(0, n * B, B):
@@ -65,10 +75,14 @@ def mix_rec(r, g):
         rv.run(send[q], g["rev_size"], g["rev_damp"], L[q], R[q])
         if eco:
             delay_block(dels[q], dl, dls, g["del_time"], g["del_fb"], L[q], R[q])
-    y = np.stack([L, R], 1)
+    W = np.stack([L, R], 1)
     if canta.any():                                # siempre a un volumen parejo, suene como suene el tema
-        y *= min(3.0, max(.5, .15 / (np.sqrt((rms(y)[canta] ** 2).mean()) + 1e-9)))
-    return limitar(y)
+        k = min(3.0, max(.5, .15 / (np.sqrt((rms(M + W)[canta] ** 2).mean()) + 1e-9)))
+        M *= k
+        W *= k
+        if O is not None:
+            O *= k
+    return M, W, O
 
 
 HAN = np.hanning(1 << 17)
@@ -293,6 +307,15 @@ def list_devices(sd):
     return {"in": ins, "out": outs, "def_in": a["default_input_device"], "def_out": a["default_output_device"]}
 
 
+def elige_linea(ins):
+    """La entrada que parece de línea, o un cable de guitarra USB. None si no hay ninguna."""
+    for p in (r"guitar|rocksmith|instrument", r"l[ií]nea|\bline\b|line.?in"):
+        for d in ins:
+            if re.search(p, d["name"], re.I):
+                return d
+    return None
+
+
 class Engine:
     def __init__(self, pipe):
         import sounddevice as sd
@@ -303,6 +326,10 @@ class Engine:
         self.readers = [None, None]
         self.inputs = {}
         self.out = None
+        self.linea = None                      # la guitarra por cable: no pasa por los micrófonos ni por su limpieza
+        self.muda = None                       # salida que no se pudo abrir: también se reintenta
+        self.falta = None                      # entrada de la guitarra que tiene tomada otro programa: se reintenta sola
+        self.lvol, self.lpk = 0.0, 0.0         # cuánto se la escucha por la salida, y su medidor
         self.oido = None                       # auricular aparte: guía para quien canta
         self.gu = dict(voz=.9, musica=.3, yo=0.0, ms=0.0)
         self.gL, self.gR = np.zeros(B), np.zeros(B)
@@ -336,12 +363,12 @@ class Engine:
         self.nivel = [1e-9, 1e-9]
         self.graba = None                     # el instrumento tal cual entra, para aprender cómo suena
         self.directo = True                    # con auriculares: sin limpieza de voz ni anti-eco, que se comen las cuerdas
-        self.crudo = np.zeros((2, 47))         # cola del filtro que baja a 16 kHz
-        self.fase = [0, 0]
-        self.piso = [1e-3, 1e-3]               # ruido de la habitación, para no pedir un volumen fijo
-        self.m16 = np.zeros((2, 8192))         # último medio segundo de cada micrófono, ya sin el eco (16 kHz)
+        self.crudo = np.zeros((3, 47))         # cola del filtro que baja a 16 kHz
+        self.fase = [0, 0, 0]
+        self.piso = [1e-3, 1e-3, 1e-3]               # ruido de la habitación, para no pedir un volumen fijo
+        self.m16 = np.zeros((3, 8192))         # último medio segundo de cada micrófono (y del cable), ya sin el eco (16 kHz)
         self.golpes = collections.deque(maxlen=200)
-        self.env = np.full((2, 3), 1e-6)       # nivel rápido, nivel lento, tiempo del último golpe
+        self.env = np.full((3, 3), 1e-6)       # nivel rápido, nivel lento, tiempo del último golpe
         self.nc = 0
         self.xr = 0
         self.outlat = 0.02
@@ -431,6 +458,12 @@ class Engine:
             else:
                 mix_song(self.lo[lento:lento + B], self.li[lento:lento + B], 0, vr, self.sgain, f0, 1 / 960, suena, y[0], y[1])
             rec["m"].append(y.T.astype(np.float32))
+            z = np.zeros((2, B))                    # y el tema entero, para poder subir al cantante después
+            if lento is None:
+                mix_song(self.orig, self.inst, int(p0), 1.0, self.sgain, f0, 1 / 960, suena, z[0], z[1])
+            else:
+                mix_song(self.lo[lento:lento + B], self.li[lento:lento + B], 0, 1.0, self.sgain, f0, 1 / 960, suena, z[0], z[1])
+            rec["o"].append((np.clip(z.T * .5, -1, 1) * 32767).astype(np.int16))
             rec["pos"].append(p0)
             nv = [None, None]
             rec["v"].append(nv)
@@ -466,9 +499,10 @@ class Engine:
             ti = int((sp + 0.029 * FS * self.vel) / 480)
             tt = self.targ[i]
             tgt = tt[ti] if 0 <= ti < len(tt) else -1.0
-            x0 = x.copy() if self.oye else None
+            oye = self.oye and self.linea is None           # con la guitarra por cable, el micrófono no opina
+            x0 = x.copy() if oye else None
             fresh = v.run(x, ref, tgt)
-            if self.oye:
+            if oye:
                 self.escucha(i, v, sp, x0)
             if fresh and self.playing and v.p[4] > 0 and self.hist[:, max(0, (self.hw & (HS - 1)) - B):(self.hw & (HS - 1)) + 1].std() > .004:
                 eco, mic = 10 * math.log10(v.st[19] + 1e-12) - v.p[0], 10 * math.log10(self.nivel[i] + 1e-12)
@@ -496,6 +530,8 @@ class Engine:
             send += v.wet * (v.p[26] * m)
             if v.p[27] > 0:
                 dels += v.wet * (v.p[27] * m)
+        if self.linea is not None:
+            self.cable(p0, L, R)
         self.rev.run(send, g["rev_size"], g["rev_damp"], L, R)
         if not isinstance(dels, float) or self.dtail > 0:
             self.dtail = FS * 3 // B if not isinstance(dels, float) else self.dtail - 1
@@ -532,6 +568,21 @@ class Engine:
         self.hist[0, j:j + B] = L
         self.hist[1, j:j + B] = R
         self.hw += B
+
+    def cable(self, p0, L, R):
+        """La guitarra enchufada a la entrada de línea: llega limpia, así que se escucha tal cual aunque suene la música."""
+        rd = self.linea
+        x = rd.read()
+        self.lpk = max(self.lpk * .92, float(np.abs(x).max()))
+        if self.oye:
+            self.escucha(2, None, p0 - (self.salida() + self.llega() + .029 * FS) * self.vel, x)
+        if self.lvol > 0:
+            L += x * self.lvol
+            R += x * self.lvol
+
+    def llega(self):
+        """Muestras que tarda la guitarra desde el cable hasta acá."""
+        return self.linea.i.lat * FS + self.linea.fill
 
     def guia(self, oi, p0, f0, lento):
         """La guía suena adelantada lo justo para que, con el retardo de cada aparato, llegue junto con el parlante."""
@@ -605,6 +656,7 @@ class Engine:
             sigue = not cfg.get("rescan") and self.cfg is not None and ex == bool(self.cfg.get("exclusive"))
             self.cfg = cfg
             self.stop_streams(not sigue)
+            self.linea, self.lpk, self.falta, self.muda = None, 0.0, None, None
             if cfg.get("rescan"):
                 self.sd._terminate()
                 self.sd._initialize()
@@ -620,6 +672,16 @@ class Engine:
                     msgs.append(f"No encuentro «{want}», uso el dispositivo por defecto.")
                 return default if default >= 0 else (ls[0]["id"] if ls else None)
 
+            def entrada(dev):
+                if dev not in self.inputs:
+                    try:
+                        self.inputs[dev] = Input(self.sd, dev, ex)
+                    except Exception:
+                        if not ex:
+                            raise
+                        self.inputs[dev] = Input(self.sd, dev, False)
+                return self.inputs[dev]
+
             used = []
             for i, m in enumerate(cfg.get("mics", [None, None])):
                 self.readers[i] = None
@@ -631,19 +693,25 @@ class Engine:
                     msgs.append("No hay ningún micrófono conectado.")
                     continue
                 try:
-                    if dev not in self.inputs:
-                        try:
-                            self.inputs[dev] = Input(self.sd, dev, ex)
-                        except Exception:
-                            if not ex:
-                                raise
-                            self.inputs[dev] = Input(self.sd, dev, False)
-                    self.readers[i] = Reader(self.inputs[dev], int(m.get("chan", 0)), int(cfg.get("margin", 384)))
+                    self.readers[i] = Reader(entrada(dev), int(m.get("chan", 0)), int(cfg.get("margin", 384)))
                     used[i] = next(d["name"] for d in devs["in"] if d["id"] == dev)
                 except Exception as e:
                     msgs.append(f"No pude abrir el micrófono {i + 1}: {e}. Revisá Configuración > Privacidad > Micrófono.")
                 self.v[i].reset_aec()
-            for d in [d for d, p in self.inputs.items() if not any(r and r.i is p for r in self.readers)]:
+            linea, m = None, cfg.get("linea")
+            if m:                                   # nunca cae en el micrófono: corregiría con el sonido de la pieza sin avisar
+                d = next((d for d in devs["in"] if d["name"] == m["dev"]), None) if m.get("dev") else elige_linea(devs["in"])
+                if d is None:
+                    msgs.append(f"No encuentro la entrada «{m['dev']}» para la guitarra." if m.get("dev") else "No encuentro una entrada de línea. Enchufá el cable y tocá «Buscar de nuevo», o elegí la entrada a mano.")
+                else:
+                    try:
+                        self.linea = Reader(entrada(d["id"]), int(m.get("chan", 0)), int(cfg.get("margin", 384)))
+                        linea = d["name"]
+                    except Exception as e:
+                        print("LINEA:", e, flush=True)
+                        self.falta = d
+                        msgs.append("Otro programa tiene tomada la entrada de la guitarra (REAPER, ASIO4ALL, un simulador de amplificador…). Cerralo y me conecto sola.")
+            for d in [d for d, p in self.inputs.items() if not any(r and r.i is p for r in (*self.readers, self.linea))]:
                 self.inputs.pop(d).close()
             dev = find("out", cfg.get("out"), devs["def_out"])
             outname = None
@@ -662,7 +730,9 @@ class Engine:
                     except Exception as er:
                         last = er
                 else:
-                    msgs.append(f"No pude abrir la salida de audio: {last}")
+                    self.muda = dev
+                    print("SALIDA:", last, flush=True)
+                    msgs.append(f"No pude abrir la salida de audio: {last}. Si la tiene tomada otro programa (REAPER, ASIO4ALL…), cerralo y me conecto sola.")
             oido = None
             if cfg.get("oido") and self.out:
                 try:
@@ -676,7 +746,7 @@ class Engine:
                         oido = k["name"]
                 except Exception as er:
                     msgs.append(f"No pude abrir el auricular: {er}")
-            self.tell(ev="devices", devices=devs, used=used, out=outname, sale=outname, oido=oido, msgs=msgs)
+            self.tell(ev="devices", devices=devs, used=used, out=outname, sale=outname, oido=oido, linea=linea, ocupada=bool(self.falta), msgs=msgs)
 
     def stop_streams(self, todo=True):
         o, self.oido = self.oido, None
@@ -718,10 +788,13 @@ class Engine:
         return C, p + int(z[p:p + 24].argmax())
 
     def vigilar(self):
-        C, u, mem, quieto = [None, None], [None, None], {}, {}
+        C, u, mem, quieto, vuelta = [None, None], [None, None], {}, {}, 0
         while True:
             time.sleep(1.0)
             try:
+                vuelta += 1
+                if (self.falta or self.muda is not None) and vuelta % 3 == 0:
+                    self.reintenta()
                 trabados = []
                 with self.lock:
                     for d, p in list(self.inputs.items()):
@@ -729,7 +802,7 @@ class Engine:
                         k = k + 1 if w0 == p.w else 0
                         mem[id(p)] = (p.w, k)
                         if k in (4, 45):                    # hay USB que tardan 10 s en despertar: reabrirlos antes es peor
-                            self.tell(ev="mudo", m=[j for j, x in enumerate(self.readers) if x and x.i is p], fin=k > 4)
+                            self.tell(ev="mudo", m=[j for j, x in enumerate((*self.readers, self.linea)) if x and x.i is p], fin=k > 4)
                         if k in (14, 30, 42):               # si otro programa tocó el audio mientras despertaba, queda trabado
                             trabados.append(p)
                 for p in trabados:                          # sin el candado: puede tardar varios segundos y la app tiene que seguir
@@ -759,6 +832,34 @@ class Engine:
                     u[i] = q
             except Exception:
                 self.tell(ev="error", msg=traceback.format_exc())
+
+    def reintenta(self):
+        """¿Se liberó la entrada de la guitarra? Se conecta sin cortar la música."""
+        if self.muda is not None:                   # sin salida no hay motor: cuando vuelve, se abre todo de nuevo
+            with self.lock:
+                try:
+                    p = self.sd.OutputStream(device=self.muda, channels=2, samplerate=FS, blocksize=B, dtype="float32", latency="low",
+                                             extra_settings=_extra(self.sd, self.muda, False), callback=lambda out, *a: out.fill(0))
+                    try:
+                        p.start()                       # hay salidas que recién dicen que están ocupadas al arrancar
+                    finally:
+                        p.close()
+                except Exception:
+                    return
+            time.sleep(.5)                              # Windows tarda un momento en soltarla
+            return self.open({**self.cfg, "rescan": False})
+        with self.lock:
+            d = self.falta
+            if d is None:
+                return
+            try:
+                p = self.inputs.get(d["id"]) or Input(self.sd, d["id"], False)
+            except Exception:
+                return
+            self.inputs[d["id"]] = p
+            self.linea = Reader(p, int(self.cfg["linea"].get("chan", 0)), int(self.cfg.get("margin", 384)))
+            self.falta = None
+            self.tell(ev="linea", linea=d["name"])
 
     # ---- calibración ----------------------------------------------------
     def start_cal(self, m, full=False, muestra=None):
@@ -832,6 +933,8 @@ class Engine:
             self.g.update({k: float(v) for k, v in m["p"].items() if k in self.g})
         elif c == "guia":
             self.gu.update({k: float(v) for k, v in m["p"].items() if k in self.gu})
+        elif c == "linea":
+            self.lvol = min(4.0, max(0.0, float(m["vol"])))
         elif c == "bip":
             self.bip = (m.get("a"), 0)
         elif c == "offs":
@@ -866,7 +969,7 @@ class Engine:
             self.pos, self.salto = 0, None
             self.targ = [np.full(1, -1.0)] * 2
         elif c == "rec":
-            self.rec = dict(m=[], v=[], pos=[], lat=[[], []], p=[None, None], mono=m.get("mono")) if m["on"] else None
+            self.rec = dict(m=[], o=[], v=[], pos=[], lat=[[], []], p=[None, None], mono=m.get("mono")) if m["on"] else None
         elif c == "save":
             r, self.rec = self.rec, None            # aparte: armar la grabación tarda y no tiene que trabar lo demás
             threading.Thread(target=self.guardar, args=(r, m["path"], dict(self.g), m.get("mus", .75)), daemon=True).start()
@@ -908,7 +1011,7 @@ class Engine:
                         if nv[i] is not None:
                             V[i, j * B:j * B + B] = nv[i]
                 with open(path, "wb") as h:
-                    np.savez(h, m=np.concatenate(r["m"][:n]), v=V, r=np.array(dict(lat=r["lat"], p=r["p"], pos=r["pos"][:n], mus=mus, g=g), object))
+                    np.savez(h, m=np.concatenate(r["m"][:n]), o=np.concatenate(r["o"][:n]), v=V, r=np.array(dict(lat=r["lat"], p=r["p"], pos=r["pos"][:n], mus=mus, g=g), object))
         except Exception:
             ok = False
             self.tell(ev="error", msg=traceback.format_exc())
@@ -916,7 +1019,7 @@ class Engine:
 
     def limpio(self, i=0):
         """¿Se puede escuchar el micrófono tal cual? Con auriculares siempre; con parlantes, solo si no hay música sonando."""
-        return self.directo and self.fuga[i] < .3 or not self.playing and self.fade <= 0
+        return i == 2 or self.directo and self.fuga[i] < .3 or not self.playing and self.fade <= 0
 
     def escucha(self, i, v, sp, x):
         y = np.convolve(np.concatenate([self.crudo[i], x]), DEC, "valid")[(-self.fase[i]) % 3::3]
@@ -933,33 +1036,34 @@ class Engine:
         e = self.env[i]
         r = float(np.std(y) + 1e-7)
         p = self.piso[i]
-        self.piso[i] = min(10 ** (-38 / 20), max(10 ** (-80 / 20), p + .03 * (r - p) if r < p else p * 1.0002))
+        f = float(np.std(z[-640:]) + 1e-7) if i == 2 else r      # el zumbido de los 50 Hz sube y baja: por cable se mide en dos vueltas enteras
+        self.piso[i] = min(10 ** (-38 / 20), max(10 ** (-80 / 20), p + .03 * (f - p) if f < p else p * (1.00005 if i == 2 else 1.0002)))      # el ruido del cable casi no cambia: tocar mucho rato no tiene que taparlo
         e[0] += .5 * (r - e[0])
         t = sp / FS + .029 * self.vel
-        if e[0] > 2.2 * e[1] and e[0] > max(10 ** (-60 / 20), 3.2 * self.piso[i]) and abs(t - e[2]) > .1:
-            e[2] = t
+        if e[0] > 2.2 * e[1] and e[0] > max(10 ** (-60 / 20), 3.2 * self.piso[i]) and self.hw / FS - e[2] > .1:      # con el reloj de la salida: en pausa la canción no avanza
+            e[2] = self.hw / FS
             self.golpes.append((i, round(t, 3)))
         e[1] += (.06 if r > e[1] else .02) * (r - e[1])
 
     GRAVE = 38                                       # primera nota de self.notas
 
     @staticmethod
-    def mono(y, fondo):
+    def mono(y, fondo, L=212, corte=36):
         """Una cuerda sola: (nota, claridad de 0 a 1). Mira el período, no los armónicos: a veces el tercero suena
         más que la nota misma y parecía otra. Un golpe de teclado o el ventilador dan claridad baja."""
         y = y - y.mean()
         n = len(y)
         F = np.fft.rfft(y, 8192)
         G = np.maximum(0, 1 - 2.5 * n * fondo / (np.abs(F) ** 2 + 1e-20))
-        G[:36] = 0
+        G[:corte] = 0
         y = np.fft.irfft(F * G)[:n]
-        L = np.arange(212)
+        M, L = L, np.arange(L)
         e = np.concatenate([[0], np.cumsum(y * y)])
-        d = 2 * np.fft.irfft(np.abs(np.fft.rfft(y, 8192)) ** 2)[:212] / (e[n - L] + e[n] - e[L] + 1e-12)
+        d = 2 * np.fft.irfft(np.abs(np.fft.rfft(y, 8192)) ** 2)[:M] / (e[n - L] + e[n] - e[L] + 1e-12)
         k = 11
-        while k < 208 and d[k] > 0:
+        while k < M - 4 and d[k] > 0:
             k += 1
-        q = np.arange(k, 210)
+        q = np.arange(k, M - 2)
         q = q[(d[q] > d[q - 1]) & (d[q] >= d[q + 1])]
         if not len(q) or d[q].max() < .1:
             return 0.0, 0.0
@@ -1000,12 +1104,12 @@ class Engine:
             hz = 440 * 2 ** ((k - 69) / 12)
             self.bandas = [np.flatnonzero(abs(12 * np.log2(f / h)) <= max(.45, 13.2 * np.log2(1 + 1.95 / h))) for h in hz]
         if not hasattr(self, "fondo"):
-            self.fondo = np.zeros((2, 4097))
+            self.fondo = np.zeros((3, 4097))
         m = np.abs(np.fft.rfft(self.m16[i] * self.han))
         if calma:                                    # nadie toca: se aprende el ventilador, la compu, la calle
             self.fondo[i] += .08 * (np.convolve(m * m, np.ones(9) / 9, "same") / 3071.6 - self.fondo[i])
         m *= np.sqrt(np.maximum(0, 1 - 2.5 * 3071.6 * self.fondo[i] / (m * m + 1e-20)))
-        self.sola = self.embudo(*self.mono(self.m16[i][-3072:], self.fondo[i]))
+        self.sola = self.embudo(*self.mono(self.m16[i][-3072:], self.fondo[i], *((250, 32) if i == 2 else ())))      # por cable se oye hasta el Re grave
         pico = np.zeros(len(m))                      # solo picos: el derrame de la nota de al lado no cuenta
         q = np.flatnonzero((m[1:-1] >= m[:-2]) & (m[1:-1] > m[2:])) + 1
         pico[q] = m[q]
@@ -1029,6 +1133,8 @@ class Engine:
     def telemetry(self):
         while True:
             time.sleep(0.015)
+            if not (self.playing or self.fade > 0 or self.oye or self.cal is not None or self.frames or self.ended or self.err or self.linea is not None or any(self.readers)):
+                time.sleep(.15)                      # en los menús, sin nada que medir, no hace falta avisar 60 veces por segundo
             fr = []
             while self.frames:
                 fr.append(self.frames.popleft())
@@ -1039,14 +1145,17 @@ class Engine:
                      fu=[round(x, 2) for x in self.fuga],
                      un=[r.under if r else 0 for r in self.readers],
                      tp=[getattr(r.i, "techo", 0) if r else 0 for r in self.readers])
+            li = self.linea
+            if li is not None:                       # medidor, retardo y bloques recortados de la guitarra por cable
+                m["li"] = [round(self.lpk, 4), round(self.llega() / FS * 1000), li.i.techo]
             if self.oye:
                 self.nc += 1
                 if self.nc % 5 == 0:
-                    i = next((k for k in (0, 1) if self.readers[k]), 0)
-                    li = self.limpio(i)
+                    i = 2 if self.linea is not None else next((k for k in (0, 1) if self.readers[k]), 0)
+                    limpio = self.limpio(i)
                     db = 20 * math.log10(float(np.std(self.m16[i][-2720:])) + 1e-7)
                     sal = db - 20 * math.log10(self.piso[i])
-                    m["cr"] = [i, self.croma(i, sal < 4), round(db, 1), -120.0 if li else round(10 * math.log10(self.v[i].st[19] + 1e-12), 1), self.notas,
+                    m["cr"] = [i, self.croma(i, sal < 4), round(db, 1), -120.0 if limpio else round(10 * math.log10(self.v[i].st[19] + 1e-12), 1), self.notas,
                                round(sal, 1), round(self.sola[1], 2), round(self.sola[0], 2)]
                 if self.golpes:
                     m["at"] = [self.golpes.popleft() for _ in range(len(self.golpes))]

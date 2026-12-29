@@ -1,5 +1,6 @@
 """Motor de audio del celular: las mismas órdenes que engine.py, pero el sonido lo hace la biblioteca nativa."""
 import ctypes as C
+import json
 import os
 import threading
 import time
@@ -130,14 +131,21 @@ class Motor(Engine):
             if self.crudo:
                 p, g, msg = self.p, self.g, C.create_string_buffer(200)
                 ok = bool(L.k_mezclar(os.fsencode(self.crudo), os.fsencode(path), d(np.array(
-                    [g["rev_size"], g["rev_damp"], g["del_time"], g["del_fb"], p["pan"], p["reverb"], p["delay"]], np.float64)), msg))
+                    [g["rev_size"], g["rev_damp"], g["del_time"], g["del_fb"], p["pan"], p["reverb"], p["delay"], 1, 1, 0, 1], np.float64)), msg))
                 if msg.value:
                     print("GRABACIÓN:", msg.value.decode("utf8", "replace"), flush=True)
-                os.path.exists(self.crudo) and os.remove(self.crudo)
+                if ok and m.get("capas"):                    # las partes quedan, para poder cambiar los volúmenes después
+                    os.replace(self.crudo, os.path.join(m["capas"], "crudo.tmp"))
+                    with open(os.path.join(m["capas"], "receta.json"), "w") as h:
+                        json.dump([g["rev_size"], g["rev_damp"], g["del_time"], g["del_fb"], p["pan"], p["reverb"], p["delay"]], h)
+                elif os.path.exists(self.crudo):
+                    os.remove(self.crudo)
                 if not ok and os.path.exists(path):
                     os.remove(path)
                 self.crudo = None
             self.tell(ev="saved", path=path, ok=ok)
+        elif c == "mezcla":
+            threading.Thread(target=self.remezcla, args=(m,), daemon=True).start()
         elif c == "calx":
             L.k_prueba(None, 0, None)
             self.cal = None
@@ -145,6 +153,25 @@ class Motor(Engine):
             self.start_cal(0, bool(m.get("full")))
         elif c == "quit":
             L.k_cerrar()
+
+    def remezcla(self, m):
+        """La misma grabación con otros volúmenes, desde las partes que quedaron guardadas."""
+        ok, tmp, v = False, m["path"] + ".tmp", m["vol"]
+        try:
+            with open(os.path.join(os.path.dirname(m["crudo"]), "receta.json")) as h:
+                g = json.load(h)
+            msg = C.create_string_buffer(200)
+            ok = bool(L.k_mezclar(os.fsencode(m["crudo"]), os.fsencode(tmp), d(np.array(g + [v["musica"], v["instrumental"], v["cantante"], v["voz"]], np.float64)), msg))
+            if msg.value:
+                print("MEZCLA:", msg.value.decode("utf8", "replace"), flush=True)
+            if ok:
+                os.replace(tmp, m["path"])
+        except Exception:
+            ok = False
+            traceback.print_exc()
+        if not ok and os.path.exists(tmp):
+            os.remove(tmp)
+        self.tell(ev="mezclada", ok=ok)
 
     def telemetry(self):
         roto = 0

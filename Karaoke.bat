@@ -20,7 +20,7 @@ goto fin
 
 :instalar
 echo.
-echo   CANTO DE HADAS - primera vez
+echo   FXSTARS - primera vez
 echo   Se descarga lo necesario dentro de esta carpeta (unos 300 MB).
 echo   Tarda unos minutos. Las proximas veces abre directo.
 echo.

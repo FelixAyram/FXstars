@@ -1,6 +1,7 @@
 """Servidor local (solo 127.0.0.1): une la interfaz, YouTube, las letras y el motor de audio."""
 import asyncio
 import glob
+import hashlib
 import json
 import multiprocessing as mp
 import os
@@ -13,6 +14,7 @@ import time
 import traceback
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlsplit
 
 import aiohttp
 import numpy as np
@@ -191,7 +193,7 @@ class App:
             m["fr"] = [f for f in m["fr"] if abs(f[1] - m["pos"]) < 1.5]      # lo que quedó en el camino de antes de saltar no cuenta
             out = dict(ev="t", p=round(m["pos"], 3), on=m["play"], lv=[[round(x, 3) for x in l] for l in m["lv"]],
                        pk=round(m["pk"], 3), lat=m["lat"], xr=m["xr"], load=round(m["load"], 2), tp=m.get("tp"))
-            for k in ("cr", "at"):
+            for k in ("cr", "at", "li"):
                 if k in m:
                     out[k] = m[k]
             if m["play"] and self.st.s["mode"] != "parlantes" and not MOVIL:
@@ -241,6 +243,10 @@ class App:
                 self.apply_voice()
                 self.cast(dict(ev="settings", s=self.pub()))
             self.cast(dict(m, ev="devices"))
+        elif ev == "linea":                      # otro programa soltó la entrada de la guitarra
+            if self.devices:
+                self.devices.update(linea=m["linea"], ocupada=False)
+            self.cast(m)
         elif ev == "cal":
             if m["ok"]:
                 s, i = self.st.s, m["m"]
@@ -264,7 +270,7 @@ class App:
         elif ev in ("calt", "dormido"):
             self.cast(m)
         elif ev == "mudo":
-            self.cast(dict(ev="aviso", mal=m["fin"], msg="El micrófono no manda sonido. Desenchufalo y volvé a enchufarlo, o fijate que no lo esté usando otro programa."
+            self.cast(dict(ev="aviso", mal=m["fin"], msg="La entrada de la guitarra no manda señal. Revisá el cable y que no la use otro programa." if m["m"] == [2] else "El micrófono no manda sonido. Desenchufalo y volvé a enchufarlo, o fijate que no lo esté usando otro programa."
                            if m["fin"] else "El micrófono está despertando: puede tardar unos segundos."))
         elif ev == "error":
             print("MOTOR:", m["msg"], flush=True)
@@ -297,12 +303,14 @@ class App:
         for i in (0, 1):
             self.eng("offs", m=i, ms=s["offs"][i])
         self.eng("open", cfg=dict(out=s["out"], mics=self.mics(), margin=s["margin"], exclusive=s["exclusive"], rescan=rescan,
-                                  oido=s["sal"].get("auriculares") if s["guia"].get("on") else None))
+                                  oido=s["sal"].get("auriculares") if s["guia"].get("on") else None,
+                                  linea=s["linea"] if s["linea"].get("on") else None))
         self.guiar()
 
     def guiar(self):
         if not MOVIL:
             self.eng("guia", p={k: v for k, v in self.st.s["guia"].items() if k != "on"})
+            self.eng("linea", vol=self.st.s["linea"].get("vol") or 0)
 
     def voice(self, i):
         s = self.st.s
@@ -425,6 +433,13 @@ class App:
         self.step("audio", "Decodificando…")
         a48, a16, ins = os.path.join(d, "a.f32"), os.path.join(d, "a16.f32"), os.path.join(d, "i.f32")
         meta = os.path.join(d, f"melodia{an.VER}.npz")
+        rotos = [f.path for f in os.scandir(d) if f.is_file() and not f.name.endswith(".ok") and f.stat().st_size == 0 and time.time() - f.stat().st_mtime > 60]
+        if rotos:                                          # se apagó de golpe mientras se guardaba: lo que quedó no sirve
+            for f in rotos + [ins, ins + ".ok"]:
+                try:
+                    os.remove(f)
+                except OSError:
+                    pass
         need = not os.path.exists(meta)
         if not os.path.exists(a48) or need:
             await run(yt.decode, src, a48, a16 if need else None)
@@ -934,18 +949,67 @@ class App:
             crudo = path if MOVIL else os.path.join(tempfile.gettempdir(), f"fxstars-{os.getpid()}-{int(time.time() * 1000)}.npz")
             meta = os.path.join(os.path.dirname(s["a48"]), f"melodia{an.VER}.npz") if s.get("a48") else None
             k, mus = self.kwant, self.st.s["recmus"]
-            self.eng("save", path=crudo, mus=mus)
+            capas = self.capas_de(fn)
+            if MOVIL:
+                os.makedirs(capas, exist_ok=True)
+            self.eng("save", path=crudo, mus=mus, capas=capas)
             r = await asyncio.wait_for(w, 90)
+            if r["ok"] and MOVIL:
+                with open(os.path.join(capas, "mezcla.json"), "w", encoding="utf8") as h:
+                    json.dump(pista.VOL, h)
+                self.podar_capas()
             if r["ok"] and not MOVIL:                # sin el cantante, mezclada y comprimida, en otro proceso
-                p = mp.get_context("spawn").Process(target=pista.arma, args=(crudo, path, meta, k, True))
+                p = mp.get_context("spawn").Process(target=pista.arma, args=(crudo, path, meta, k, True, capas))
                 p.start()
                 await self.loop.run_in_executor(self.pool, p.join, 240)
                 path = next((x for x in (path[:-4] + ".m4a", path) if os.path.exists(x)), None) if not p.is_alive() else None
+                self.podar_capas()
             self.recpath = path if r["ok"] else None
         except Exception:
             traceback.print_exc()
-        self.cast(dict(ev="grab", id=s["id"], rec=os.path.basename(path) if self.recpath and path else None,
+        self.cast(dict(ev="grab", id=s["id"], rec=os.path.basename(path) if self.recpath and path else None, mz=self.vols(os.path.basename(path)) if self.recpath and path else None,
                        recurl=f"/grabacion?k={self.token}&t={int(time.time())}" if self.recpath else None))
+
+    # ---- mezcla después de cantar --------------------------------------------
+    def capas_de(self, f):
+        return os.path.join(DATA, "mezclas", os.path.splitext(f)[0])
+
+    def vols(self, f):
+        """Volúmenes de una grabación, o None si no se guardaron sus partes (las de antes)."""
+        try:
+            with open(os.path.join(self.capas_de(f), "mezcla.json"), encoding="utf8") as h:
+                return json.load(h)
+        except (OSError, ValueError):
+            return None
+
+    def podar_capas(self):
+        """Las partes ocupan unos 15 MB por tema (en el celular, más): quedan solo las de las últimas grabaciones."""
+        try:
+            ds = sorted((e for e in os.scandir(os.path.join(DATA, "mezclas")) if e.is_dir()), key=lambda e: -e.stat().st_mtime)
+        except OSError:
+            return
+        for e in ds[2 if MOVIL else 40:]:
+            shutil.rmtree(e.path, ignore_errors=True)
+
+    async def mezclar(self, f, vol):
+        d, path = self.capas_de(f), os.path.join(REC, f)
+        try:
+            if self.vols(f) is None:
+                raise RuntimeError("sin partes")
+            vol = {k: max(0.0, min(2.0, float(vol.get(k, pista.VOL[k])))) for k in pista.VOL}
+            if MOVIL:
+                w = self.wait("mezclada")
+                self.eng("mezcla", crudo=os.path.join(d, "crudo.tmp"), path=path, vol=vol)
+                if not (await asyncio.wait_for(w, 180))["ok"]:
+                    raise RuntimeError("no se pudo mezclar")
+                with open(os.path.join(d, "mezcla.json"), "w", encoding="utf8") as h:
+                    json.dump(vol, h)
+            else:
+                await self.loop.run_in_executor(self.pool, pista.remezcla, d, path, vol)
+            self.cast(dict(ev="mezcla", f=f, ok=True, vol=vol))
+        except Exception:
+            traceback.print_exc()
+            self.cast(dict(ev="mezcla", f=f, ok=False))
 
     async def transpose(self, k):
         s = self.song
@@ -1099,7 +1163,7 @@ class App:
                     self.cast(dict(ev="toast", bad=True, msg=friendly(e)))
             self.ktask = asyncio.ensure_future(tr())       # en segundo plano: no frena otros comandos
         elif c == "set":
-            oye = lambda: json.dumps([s["out"], s["mics"], s["margin"], s["exclusive"], s["guia"].get("on"), s["guia"].get("on") and s["sal"].get("auriculares")])
+            oye = lambda: json.dumps([s["out"], s["mics"], s["margin"], s["exclusive"], s["guia"].get("on"), s["guia"].get("on") and s["sal"].get("auriculares"), [s["linea"].get(k) for k in ("on", "dev", "chan")]])
             old = oye()
             for k, v in m["s"].items():
                 if k in s and k not in ("usdb_pw", "yt", "profiles", "carpetas", "parlante", "buscado"):
@@ -1184,6 +1248,9 @@ class App:
             self.eng("calx")
         elif c == "recdel" and m["f"] in os.listdir(REC):
             await asyncio.to_thread(os.remove if MOVIL else papelera, os.path.join(REC, m["f"]))
+            await asyncio.to_thread(shutil.rmtree, self.capas_de(m["f"]), True)
+        elif c == "mezcla" and m["f"] in os.listdir(REC):
+            asyncio.ensure_future(self.mezclar(m["f"], m.get("vol") or {}))
         elif c == "recsh" and m["f"] in os.listdir(REC):
             movil.compartir(os.path.join(REC, m["f"]))
         elif c == "mundial":
@@ -1438,12 +1505,59 @@ class App:
 
     async def r_recs(self, r):
         fs = [e for e in os.scandir(REC) if e.is_file() and e.name.lower().endswith((".m4a", ".wav"))]
-        return web.json_response([dict(f=e.name, t=e.stat().st_mtime, b=e.stat().st_size) for e in sorted(fs, key=lambda e: -e.stat().st_mtime)])
+        return web.json_response([dict(f=e.name, t=e.stat().st_mtime, b=e.stat().st_size, mz=self.vols(e.name)) for e in sorted(fs, key=lambda e: -e.stat().st_mtime)])
 
     async def r_recf(self, r):
         if r.query.get("f") not in os.listdir(REC):
             raise web.HTTPNotFound()
         return web.FileResponse(os.path.join(REC, r.query["f"]))
+
+    async def r_capa(self, r):
+        f, n = r.query.get("f"), r.query.get("c")
+        x = pista.capa(self.capas_de(f), n) if n in pista.CAPAS and f in os.listdir(REC) else None
+        if not x:
+            raise web.HTTPNotFound()
+        return web.FileResponse(x)
+
+    async def r_img(self, r):
+        """Portadas: Google rechaza muchas cuando las pide la ventana de golpe. Se bajan de a pocas y quedan en el disco."""
+        u = r.query.get("u", "")
+        p = urlsplit(u)
+        if p.scheme != "https" or not re.fullmatch(r"(i\d*\.ytimg\.com|(yt\d|lh\d)\.(googleusercontent|ggpht)\.com)", p.hostname or ""):
+            raise web.HTTPNotFound()
+        d = os.path.join(DATA, "portadas")
+        f = os.path.join(d, hashlib.sha1(u.encode()).hexdigest())
+        if not os.path.exists(f):
+            if not hasattr(self, "imgs"):
+                self.imgs, self.imgs_de = {}, asyncio.Semaphore(4)
+            t = self.imgs.get(f)
+            if not t:                                # dos tarjetas con la misma portada: un solo pedido
+                t = self.imgs[f] = asyncio.ensure_future(self.baja_img(u, d, f))
+                t.add_done_callback(lambda _: self.imgs.pop(f, None))
+            if not await asyncio.shield(t):
+                raise web.HTTPNotFound()
+        return web.FileResponse(f, headers={"Content-Type": "image/jpeg", "Cache-Control": "private, max-age=2592000"})
+
+    async def baja_img(self, u, d, f):
+        async with self.imgs_de:
+            for i in range(4):
+                try:
+                    async with self.http.get(u, headers={"User-Agent": "Mozilla/5.0"}, allow_redirects=False) as x:
+                        if x.status == 200 and x.content_type.startswith("image/"):
+                            b = await x.content.read(3_000_000)
+                            while len(b) < 3_000_000 and (q := await x.content.read(3_000_000 - len(b))):
+                                b += q
+                            os.makedirs(d, exist_ok=True)
+                            with open(f + ".tmp", "wb") as h:
+                                h.write(b)
+                            os.replace(f + ".tmp", f)
+                            return True
+                        if x.status not in (429, 500, 502, 503):
+                            return False
+                except (aiohttp.ClientError, asyncio.TimeoutError, OSError):
+                    pass
+                await asyncio.sleep(.6 * 2 ** i)
+        return False
 
     async def r_tapa(self, r):
         """Tapa del disco de un tema del catálogo. Se busca una vez y queda anotada."""
@@ -1549,10 +1663,19 @@ class App:
             await self.on_ws(dict(c="set", s=x))
         return web.json_response(a)
 
+    def estilo(self):
+        e = re.sub("[^a-z]", "", str(self.st.s["estilo"]))
+        return e if e in ("pradera", "manuscrito", "estanque", "romance", "jardin") else "pradera"
+
+    def clase_estilo(self):
+        """Las mismas clases que pone estilos.js: si la página ya nace con ellas, no se ve un fondo y después otro."""
+        e, no = self.estilo(), self.st.s.get("tema") == "oscuro"
+        return f"n-{e} noche e-noche " if no else f"n-{e} e-{e} "
+
     async def r_index(self, r):
         if MOVIL and r.query.get("k") != self.token:      # en el celular otras apps también ven este puerto
             raise web.HTTPForbidden()
-        t = open(os.path.join(HERE, "web", "index.html"), encoding="utf8").read().replace("%TOKEN%", self.token).replace("%CLASE%", ("movil " if MOVIL else "") + ("" if self.st.s["intro"] else "sinintro ") + f'e-{re.sub("[^a-z]", "", str(self.st.s["estilo"]))} ')
+        t = open(os.path.join(HERE, "web", "index.html"), encoding="utf8").read().replace("%TOKEN%", self.token).replace("%CLASE%", ("movil " if MOVIL else "") + ("" if self.st.s["intro"] else "sinintro ") + self.clase_estilo()).replace("%FONDO%", self.estilo())
         return web.Response(text=t, content_type="text/html", headers={"Cache-Control": "no-store"})
 
     @web.middleware
@@ -1575,7 +1698,7 @@ class App:
         self.http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20))
         a = web.Application(middlewares=[self.guard])
         a.add_routes([web.get("/", self.r_index), web.get("/ws", self.r_ws), web.get("/api/search", self.r_search),
-                      web.get("/api/resolve", self.r_resolve), web.get("/api/suggest", self.r_suggest), web.get("/api/tapa", self.r_tapa), web.get("/api/acordes", self.r_acordes), web.get("/api/mundo", self.r_mundo), web.get("/api/festejo", self.r_festejo), web.get("/api/rank", self.r_rank), web.get("/api/torre", self.r_torre),
+                      web.get("/api/resolve", self.r_resolve), web.get("/api/suggest", self.r_suggest), web.get("/api/tapa", self.r_tapa), web.get("/api/img", self.r_img), web.get("/api/capa", self.r_capa), web.get("/api/acordes", self.r_acordes), web.get("/api/mundo", self.r_mundo), web.get("/api/festejo", self.r_festejo), web.get("/api/rank", self.r_rank), web.get("/api/torre", self.r_torre),
                       web.get("/api/recs", self.r_recs), web.get("/api/rec", self.r_recf),
                       web.get("/api/stats", self.r_stats), web.get("/api/temas", self.r_temas), web.get("/api/ejercicios", self.r_ejer), web.get("/api/ayuda", self.r_ayuda), web.get("/video/{id}", self.r_video), web.get("/cover/{id}", self.r_cover),
                       web.get("/grabacion", self.r_rec), web.static("/web", os.path.join(HERE, "web"))])

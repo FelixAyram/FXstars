@@ -16,4 +16,5 @@ Sin partitura, las notas se miden de la grabación y pueden tener errores.
 
 Si YouTube deja de andar, cerrá y volvé a abrir la app: se actualiza sola.
 Tus datos: carpeta "datos". Grabaciones: carpeta "grabaciones".
+Al terminar un tema podés cambiar el volumen de tu voz, del cantante y de la música.
 Partituras propias (.txt de UltraStar o USDB Syncer): Ajustes > Letras y partituras.

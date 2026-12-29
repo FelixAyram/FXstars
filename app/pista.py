@@ -93,13 +93,90 @@ def sin_cantante(x, pos, mel, fuerza=1.0):
     return y[NF:NF + n]
 
 
-def arma(crudo, path, mel, k, comprime):
+CAPAS = ("instrumental", "voz", "cantante")
+VOL = dict(musica=1.0, instrumental=1.0, cantante=0.0, voz=1.0)      # como sale la grabación si nadie toca nada
+
+
+def escribe(path, y):
+    import wave
+    with wave.open(path, "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(FS)
+        w.writeframes((np.clip(y, -1, 1) * 32767).astype("<i2").tobytes())
+
+
+def guarda_capas(d, partes):
+    """Cada parte en su archivo, a la mitad de volumen para que no se recorte, así después se puede cambiar la mezcla."""
+    import json
+    import os
+    from . import youtube
+    os.makedirs(d, exist_ok=True)
+
+    def una(x):
+        f = os.path.join(d, x[0] + ".wav")
+        escribe(f, x[1] * .5)
+        youtube.comprimir(f)
+    with ThreadPoolExecutor(3) as ex:
+        list(ex.map(una, [(n, y) for n, y in zip(CAPAS, partes) if y is not None]))
+    with open(os.path.join(d, "mezcla.json"), "w", encoding="utf8") as h:
+        json.dump(VOL, h)
+
+
+def capa(d, n):
+    import os
+    return next((f for f in (os.path.join(d, n + x) for x in (".m4a", ".wav")) if os.path.exists(f)), None)
+
+
+def remezcla(d, path, vol):
+    """Vuelve a armar la grabación con otros volúmenes. Recién reemplaza la anterior cuando la nueva está completa."""
+    import json
+    import os
+    import subprocess
+    import time
+    from .dsp import limitar
+    from .youtube import NOWIN, comprimir, ffmpeg
+    v = {k: max(0.0, min(2.0, float(vol.get(k, VOL[k])))) for k in VOL}
+    y = None
+    for n in CAPAS:
+        g = v[n] * (1 if n == "voz" else v["musica"]) * 2
+        f = capa(d, n)
+        if not f or g <= 0:
+            continue
+        r = subprocess.run([ffmpeg(), "-v", "error", "-i", f, "-ac", "2", "-ar", str(FS), "-f", "f32le", "-"], capture_output=True, creationflags=NOWIN)
+        if r.returncode:
+            raise RuntimeError(r.stderr.decode("utf8", "replace")[-300:])
+        x = np.frombuffer(r.stdout, np.float32).reshape(-1, 2).astype(np.float64) * g
+        if y is None:
+            y = x
+        else:
+            m = min(len(x), len(y))
+            y = y[:m] + x[:m]
+    if y is None:                                # todo en cero: silencio, del mismo largo
+        raise ValueError("Subí al menos un volumen")
+    tmp = os.path.join(d, "nueva.wav")
+    escribe(tmp, limitar(y))
+    lista = comprimir(tmp) if path.lower().endswith(".m4a") else tmp
+    if os.path.splitext(lista)[1] != os.path.splitext(path)[1]:
+        raise RuntimeError("no se pudo comprimir la mezcla")
+    for i in range(20):
+        try:
+            os.replace(lista, path)
+            break
+        except PermissionError:                  # el reproductor todavía la tiene abierta
+            if i == 19:
+                raise
+            time.sleep(.25)
+    with open(os.path.join(d, "mezcla.json"), "w", encoding="utf8") as h:
+        json.dump(v, h)
+
+
+def arma(crudo, path, mel, k, comprime, capas=None):
     """En su propio proceso, y termina aunque se cierre la app: limpia la pista, mezcla las voces y guarda."""
     import ctypes
     import os
     import sys
     import traceback
-    import wave
     from . import engine, youtube
     if sys.platform == "win32":                  # sin apuro: lo primero es que el tema siguiente no se trabe
         try:
@@ -110,6 +187,7 @@ def arma(crudo, path, mel, k, comprime):
     with np.load(crudo, allow_pickle=True) as z:
         r = z["r"].item()
         r["m"], V = z["m"], z["v"]
+        r["o"] = z["o"] if "o" in z else None
     r["v"] = V
     os.remove(crudo)
     try:
@@ -120,11 +198,12 @@ def arma(crudo, path, mel, k, comprime):
             r["m"] = sin_cantante(r["m"], lambda t: np.where(p[(t // engine.B).astype(int)] < 0, -1, p[(t // engine.B).astype(int)] + t % engine.B), m)
     except Exception:
         traceback.print_exc()                    # queda la pista común, que ya viene sin la voz del centro
-    y = (np.clip(engine.mix_rec(r, r["g"]), -1, 1) * 32767).astype("<i2")
-    with wave.open(path, "wb") as w:
-        w.setnchannels(2)
-        w.setsampwidth(2)
-        w.setframerate(FS)
-        w.writeframes(y.tobytes())
+    ins, voz, can = engine.capas(r, r["g"])
+    escribe(path, engine.limitar(ins + voz))
     if comprime:
         youtube.comprimir(path)
+    if capas:
+        try:
+            guarda_capas(capas, (ins, voz, can))
+        except Exception:
+            traceback.print_exc()                # la grabación ya está: solo no se va a poder cambiar la mezcla

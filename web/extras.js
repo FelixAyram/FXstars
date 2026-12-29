@@ -6,9 +6,6 @@ const EMG = { nacional: "🎸", pop: "🫧", balada: "💔", cumbia: "🪇", lat
 
 /* ---------- fondo ---------- */
 $("#logo").innerHTML = LOGO; $$("#tabs i").forEach(i => i.append(KW(i.dataset.k))); const nota = () => { $("#nota").className = S && S.musica > 0 ? "on" : ""; $("#nota").textContent = "♫" }; nota(); $("#nota").onclick = () => { if (S.musica > 0) { nota.v = S.musica; set({ musica: 0 }) } else set({ musica: nota.v || .35 }); nota() }; $("#hada").append(hada(), h("b", {}, "?"));
-{
-  const f = $("#fondo"); if (LUZ.gl) f.append(LUZ.cv); else f.append(...Array.from({ length: 14 }, (_, i) => h("u", { style: `left:${(i * 41 + 7) % 100}%;top:${34 + (i * 23) % 50}%;animation-delay:-${i * .7}s` })), ...Array.from({ length: 13 }, (_, i) => h("i", { style: `left:${(i * 37 + 5) % 100}%;font-size:${15 + (i * 13) % 16}px;animation-duration:${15 + (i * 7) % 16}s;animation-delay:-${(i * 11) % 30}s` }, ["🍃", "🍂"][i % 2])));
-}
 
 /* ---------- filtros de búsqueda ---------- */
 const plano = s => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\w\s]/g, " ").replace(/\s+/g, " ").trim();
@@ -45,7 +42,7 @@ function portada() {
 const niveles = () => { const el = h("div", { c: "niv" }), dib = () => el.replaceChildren(...Object.entries(S.niveles).map(([k, n]) => h("button", { type: "button", c: S.level === k ? "on" : "", title: n.texto, onclick: () => { set({ level: k }); dib() } }, h("i", {}, KWN[k] ? KW(KWN[k]) : n.icono), h("b", {}, n.nombre), h("small", {}, { calentar: "con acercarte alcanza", facil: "perdona bastante", normal: "hay que afinar", dificil: "casi sin margen", experto: "solo clavadas" }[k])))); dib(); return el };
 const DIF = ["", "Fácil", "Medio", "Bravo"];
 /* tapas del catálogo: se piden recién cuando la tarjeta está por verse */
-const TAPAS = new IntersectionObserver(l => l.forEach(x => { if (!x.isIntersecting) return; TAPAS.unobserve(x.target); const e = x.target, t = e.tema; api("tapa", { a: t.artist, t: t.title }).then(d => { if (!d.thumb) return; e.tapa = d; const i = new Image(); i.onload = () => { const m = e.querySelector(".im"); m.style.backgroundImage = `url("${encodeURI(d.thumb)}")`; m.classList.remove("sin"); m.classList.add("vino") }; i.src = d.thumb }).catch(() => 0) }), { rootMargin: "300px" });
+const TAPAS = new IntersectionObserver(l => l.forEach(x => { if (!x.isIntersecting) return; TAPAS.unobserve(x.target); const e = x.target, t = e.tema; api("tapa", { a: t.artist, t: t.title }).then(d => { if (!d.thumb) return; e.tapa = d; const i = new Image(); i.onload = () => { const m = e.querySelector(".im"); m.style.backgroundImage = `url("${i.src}")`; m.classList.remove("sin"); m.classList.add("vino") }; i.onerror = () => { i.onerror = null; if (d.id) i.src = tapaU(`https://i.ytimg.com/vi/${d.id}/mqdefault.jpg`) }; i.src = tapaU(d.thumb) }).catch(() => 0) }), { rootMargin: "300px" });
 const temaC = t => { const e = h("button", { c: "card tapa", onclick: () => { chat(false); e.tapa && e.tapa.id ? start({ id: e.tapa.id, title: t.title, song: t.title, artist: t.artist, thumb: e.tapa.thumb }) : cantar(t.artist, t.title) } }, h("div", { c: "im disco sin", style: `--s:url("${CHIBI.url(CHIBI.lista[[...t.title].reduce((a, c) => a + c.charCodeAt(0), 0) % 12], "canta")}")` }, h("em", {}, DIF[t.dif])), h("strong", {}, t.title), h("span", {}, t.artist)); e.tema = t; TAPAS.observe(e); return h("div", { c: "wrap" }, e) };
 const cantar = (a, t) => { chat(false); startChart({ artist: a, title: t, path: null }) };
 const ejC = e => h("button", { c: "poster ej", onclick: () => start({ id: e.id, title: e.title, artist: "Calentar motores" }) }, h("i", {}, KW("brote")), h("strong", {}, e.title), h("span", {}, e.texto));

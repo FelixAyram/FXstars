@@ -61,7 +61,8 @@ def base_settings():
                 modo="cantar", inst="ukelele", texto=1.15, vozmia=True, latino=False, nombres=True, partir=False, competi=False, parlante=[None, None],
                 rival="", album=[], cuarta=True, vozmeme=True, tema="claro",
                 vercanto="todo", compas=True, pregunta=True, oido={}, buscado={},
-                sal=dict(auriculares=None, parlantes=None), guia=dict(on=False, voz=.9, musica=.3, yo=0, ms=0))
+                sal=dict(auriculares=None, parlantes=None), guia=dict(on=False, voz=.9, musica=.3, yo=0, ms=0),
+                linea=dict(on=False, dev=None, chan=0, vol=0))      # guitarra enchufada por cable
 
 
 class Store:

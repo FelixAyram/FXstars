@@ -57,30 +57,6 @@ const LOGO = `<svg viewBox="0 0 100 100" aria-hidden="true"><g stroke="#3a2216" 
 /* pétalos que saltan al tocar algo */
 const petalos = (x, y, n = 7) => { const f = document.createDocumentFragment(); for (let i = 0; i < n; i++) { const a = i / n * 6.28 + Math.random(), d = 34 + Math.random() * 40, u = h("u", { c: "pet" + (i % 3 ? "" : " br"), style: `left:${x}px;top:${y}px;--x:${Math.cos(a) * d}px;--y:${Math.sin(a) * d + 18}px;--g:${Math.random() * 400 - 200}deg` }); f.append(u); setTimeout(() => u.remove(), 800) } document.body.append(f) };
 
-/* fondo: rayos de sol, bruma, luces y pétalos con volumen, calculados en la placa a media resolución */
-/* pétalo oscuro, pétalo claro, luz, [rayos, luciérnagas, pétalos] */
-const LUCES = { pradera: [[.93, .68, .74], [1, .92, .9], [1, .95, .76], [.6, .25, .7]], manuscrito: [[.7, .45, .08], [1, .86, .45], [1, .85, .5], [.25, .35, 0]], estanque: [[.8, .4, .1], [1, .8, .4], [1, .72, .3], [.3, 1.2, 0]], romance: [[.66, .25, .36], [.97, .74, .74], [1, .78, .48], [.8, .3, 1]], jardin: [[.75, .45, .6], [1, .88, .93], [1, .95, .72], [.9, .35, .8]] };
-const LUZ = (() => {
-  const cv = h("canvas", { id: "luz" }); if (PLACA.lenta) return { cv, lenta: true };      // sin placa de video, dibujar esto traba todo lo demás
-  const gl = cv.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: false, powerPreference: "low-power" }); if (!gl) return { cv };
-  const fs = `precision mediump float;uniform vec2 r,m;uniform float t;uniform vec3 a,b,l;uniform vec3 k;
-float h(float n){return fract(sin(n*12.9898)*4375.85);}
-float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);float a=i.x+i.y*57.;return mix(mix(h(a),h(a+1.),f.x),mix(h(a+57.),h(a+58.),f.x),f.y);}
-void main(){vec2 u=gl_FragCoord.xy/r.y;float A=r.x/r.y;vec4 c=vec4(0.);
-vec2 s=u-vec2(A*.78,1.12);float a=atan(s.x,-s.y),d=length(s);
-float ray=n2(vec2(a*9.+t*.05,t*.07))*.6+n2(vec2(a*23.-t*.06,3.))*.4;ray=smoothstep(.42,.95,ray)*exp(-d*1.1);c+=vec4(l,1.)*(ray*.5+exp(-d*2.6)*.4)*k.x;
-float ni=n2(vec2(u.x*2.4+t*.05,u.y*5.))*n2(vec2(u.x*5.-t*.08,u.y*9.+4.));c+=vec4(l,1.)*ni*k.x*smoothstep(.55,.12,u.y)*.35;
-c+=vec4(l,1.)*exp(-dot(u-m,u-m)*26.)*.2;
-for(int i=0;i<9;i++){float k=float(i)+1.;vec2 p=vec2(h(k)*A+sin(t*.13+k)*.08,fract(h(k+9.)+t*(.008+.008*h(k+3.))));float R=.018+.04*h(k+5.),q=length(u-p)/R;float b=smoothstep(1.,.82,q)*(.35+.65*q*q)*(.5+.5*sin(t*.7+k*2.));c+=vec4(l,1.)*(b*.12*k.y+exp(-q*q*9.)*(.5+.5*sin(t*1.3+k*3.))*.9*k.y);}
-for(int i=0;i<12;i++){float k=float(i)+31.;float v=.035+.04*h(k),y=1.1-fract(h(k+2.)+t*v)*1.2;vec2 p=vec2(fract(h(k+4.)+t*.012)*(A+.2)-.1+sin(t*.6+k*3.)*.05,y);float R=.011+.014*h(k+6.),g=t*(.5+h(k+8.))+k;vec2 q=(u-p)/R;q=vec2(cos(g)*q.x-sin(g)*q.y,sin(g)*q.x+cos(g)*q.y);float vu=.35+.65*abs(cos(t*.9+k));q.x/=vu;
-float e=length(vec2(q.x*(1.25+.35*q.y),q.y))-1.+.35*smoothstep(.35,0.,abs(q.x))*smoothstep(.5,1.,q.y);float w=smoothstep(.12,-.12,e);vec3 z=mix(a,b,clamp(.5+.38*q.y+.25*q.x,0.,1.));z+=.25*smoothstep(.5,0.,length(q-vec2(-.25,.3)));float al=w*.85*k.z;c=vec4(min(z,1.),1.)*al+c*(1.-al);}
-c=min(c,1.);c.rgb=min(c.rgb,vec3(c.a));gl_FragColor=c;}`;
-  const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(o)); return o }, P = gl.createProgram(); gl.attachShader(P, sh(gl.VERTEX_SHADER, "attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}")); gl.attachShader(P, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(P); gl.useProgram(P);
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.bindAttribLocation(P, 0, "p"); gl.vertexAttribPointer(gl.getAttribLocation(P, "p"), 2, gl.FLOAT, false, 0, 0);
-  const U = ["r", "m", "t", "a", "b", "l", "k"].map(x => gl.getUniformLocation(P, x)), quieto = matchMedia("(prefers-reduced-motion:reduce)").matches; let mx = .5, my = .5, px = .5, py = .5, ult = 0, esc = MOV ? .34 : .5, lento = 0;
-  const cuadro = T => { if (esc) requestAnimationFrame(cuadro); if (view !== "home" || $("#intro") && !$("#intro.listo") || document.hidden || T - ult < 30 || quieto && ult) return; if (ult && T - ult > 75 && T - ult < 2500) { if ((lento += T - ult > 200 ? 9 : 1) > 40) { lento = 0; if (esc > .2) esc *= .7; else { esc = 0; cv.width = cv.height = 1; cv.hidden = true; return } } } else lento = Math.max(0, lento - 1); ult = T; const w = Math.round(innerWidth * esc), a = Math.round(innerHeight * esc); if (cv.width !== w || cv.height !== a) { cv.width = w; cv.height = a; gl.viewport(0, 0, w, a) } px += (mx - px) * .08; py += (my - py) * .08; gl.uniform2f(U[0], w, a); gl.uniform2f(U[1], px * w / a, 1 - py); const e = LUCES[S && S.estilo] || LUCES.pradera; for (let i = 0; i < 4; i++) gl.uniform3f(U[3 + i], ...e[i]); gl.uniform1f(U[2], T / 1000 % 3600); gl.drawArrays(gl.TRIANGLES, 0, 3) };
-  requestAnimationFrame(cuadro); addEventListener("pointermove", e => { mx = e.clientX / innerWidth; my = e.clientY / innerHeight }, { passive: true }); return { cv, gl };
-})();
 
 /* las tarjetas se inclinan hacia el puntero y les corre un brillo */
 if (!MOV) document.addEventListener("pointermove", e => { const b = e.target.closest && e.target.closest(".poster,.carp,.card,.niv button"); if (tarj.b && tarj.b !== b) { tarj.b.style.removeProperty("--rx"); tarj.b.style.removeProperty("--ry") } tarj.b = b; if (!b) return; const r = b.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height; b.style.setProperty("--rx", (.5 - y) * 13 + "deg"); b.style.setProperty("--ry", (x - .5) * 13 + "deg"); b.style.setProperty("--mx", x * 100 + "%"); b.style.setProperty("--my", y * 100 + "%") }, { passive: true });

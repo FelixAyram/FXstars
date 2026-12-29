@@ -27,7 +27,7 @@ template <class T, int N> struct Cola {                      // un productor, un
 };
 struct Cancion { const float *o, *i; int64_t n; };
 struct Trama { double d[5]; };
-struct Bloque { int16_t m[B][2], v[B]; float lat; };          // música a la mitad: la suma puede pasar de 1
+struct Bloque { int16_t m[B][2], o[B][2], v[B]; float lat; }; // pista y tema entero, a la mitad: la suma puede pasar de 1
 struct Prueba { const double *sig; int64_t n; float *rec; std::atomic<int64_t> pos{0}; };
 
 struct Motor {
@@ -134,6 +134,7 @@ struct Motor {
         const int64_t p0 = pos.load();
         int64_t p = p0;
         const bool suena = c && (play || fade > 0);
+        float TL[B] = {0}, TR[B] = {0}, IL[B] = {0}, IR[B] = {0};      // para la grabación: el tema entero y la pista, sin depender de lo que se escucha
         if (suena) {
             const double g = song * gan, vo = vocal;
             const bool pl = play;
@@ -143,6 +144,9 @@ struct Motor {
                 double q = g * fade;
                 L[i] = (float)(q * (vo * c->o[p * 2] + (1 - vo) * c->i[p * 2]));
                 R[i] = (float)(q * (vo * c->o[p * 2 + 1] + (1 - vo) * c->i[p * 2 + 1]));
+                const double z = gan * fade;
+                TL[i] = (float)(z * c->o[p * 2]); TR[i] = (float)(z * c->o[p * 2 + 1]);
+                IL[i] = (float)(z * c->i[p * 2]); IR[i] = (float)(z * c->i[p * 2 + 1]);
                 p++;
             }
             if (salto < 0) pos = p;
@@ -150,7 +154,10 @@ struct Motor {
         }
         Bloque b;
         const bool an = anota && graba && suena;
-        if (an) for (int i = 0; i < B; i++) { b.m[i][0] = i16(L[i] * .5f); b.m[i][1] = i16(R[i] * .5f); }
+        if (an) for (int i = 0; i < B; i++) {
+            b.m[i][0] = i16(IL[i] * .5f); b.m[i][1] = i16(IR[i] * .5f);
+            b.o[i][0] = i16(TL[i] * .5f); b.o[i][1] = i16(TR[i] * .5f);
+        }
         float x[B], dry[B];
         const Prueba *pc = cal.load();
         leer(x);
@@ -378,6 +385,8 @@ API int k_mezclar(const char *crudo, const char *dst, const double *g, char *msg
     int on = 0;
     for (size_t j = 0; j < n; j++) if (sqrt(rv[j]) > c) { on++; sm += rm[j]; sv += rv[j]; }
     double gv = on ? std::min(6.0, std::max(.2, 1.15 * std::max(sqrt(sm / on), .03) / sqrt(sv / on))) : 0;
+    const double mus = g[7] * 2 / 32767., ins = g[8], can = g[9];      // volúmenes: música, instrumental, cantante y voz
+    gv *= g[10];
     const double pan = g[4], prev = g[5], pdel = g[6], gl = gv * std::min(1.0, 1 - pan), gr = gv * std::min(1.0, 1 + pan);
     auto rev = std::make_unique<Reverb>();
     Eco eco;
@@ -394,8 +403,8 @@ API int k_mezclar(const char *crudo, const char *dst, const double *g, char *msg
                 float es[B], ed[B];
                 for (int i = 0; i < B; i++) {
                     double z = voz(j * B + i);
-                    L[i] = (float)(b->m[i][0] / 32767. * 2 + z * gl);
-                    R[i] = (float)(b->m[i][1] / 32767. * 2 + z * gr);
+                    L[i] = (float)((ins * b->m[i][0] + can * (b->o[i][0] - b->m[i][0])) * mus + z * gl);
+                    R[i] = (float)((ins * b->m[i][1] + can * (b->o[i][1] - b->m[i][1])) * mus + z * gr);
                     es[i] = (float)(z * gv * prev); ed[i] = (float)(z * gv * pdel);
                 }
                 rev->correr(es, g[0], g[1], L, R);
