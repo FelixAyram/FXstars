@@ -1,3 +1,14 @@
+## Lo nuevo de la 1.5.1
+
+Arreglos para **Android**:
+
+- **El micrófono:** en algunos celulares la app recibía silencio aunque tuviera permiso. Ahora lo abre de otra manera y, si igual llega mudo, prueba sola otras cinco formas hasta que te escucha y se acuerda de la que sirvió.
+- **Elegís por dónde cantás y por dónde suena:** en Ajustes y en los Controles de la canción podés elegir el micrófono y la salida (parlante, auriculares, USB o Bluetooth).
+- **La música y el cantante se escuchan más fuerte.**
+- **La pantalla de canto parada entra completa:** puntaje, nota que va, nota que hacés y la que sigue, sin nada cortado y sin la franja negra de arriba.
+
+En Windows no cambia nada importante.
+
 ## Lo nuevo de la 1.5.0
 
 - **Volúmenes después de cantar:** al terminar, y también en Grabaciones, regulás tu voz, la del cantante, el instrumental y la música, y guardás la mezcla. Sirve para lo que grabes desde esta versión.
@@ -6,7 +17,7 @@
 - **Las portadas vuelven a cargar**, y la imagen del inicio ya no cambia a mitad de la presentación.
 - **Menos uso del procesador** en los menús, ícono nuevo y arreglos.
 
-**Si venís de una versión anterior**, esta vez bajá la app de acá abajo e instalala encima: el proyecto cambió de dirección y la app vieja no puede actualizarse sola. Las próximas sí se instalan solas.
+**Si venís de una versión anterior a la 1.5.0**, esta vez bajá la app de acá abajo e instalala encima: el proyecto cambió de dirección y la app vieja no puede actualizarse sola. Las próximas sí se instalan solas.
 
 ## Lo que ya traía la 1.4.0
 

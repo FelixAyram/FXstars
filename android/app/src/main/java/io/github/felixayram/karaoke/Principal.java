@@ -58,9 +58,13 @@ public class Principal extends Activity {
     private WebView web;
     private TextView aviso;
     private boolean visible;
+    private int corte;
     private Dialog entrando;
     private String antes = "";
-    private final Runnable reabrir = () -> { String r = Puente.ruta(); if (!r.equals(antes)) { antes = r; motor("cambio"); } };
+    private final Runnable reabrir = () -> { String r = firma(); if (!r.equals(antes)) { antes = r; motor("cambio"); } };
+    private static String firma() {
+        try { return Puente.ruta() + Puente.aparatos(); } catch (org.json.JSONException e) { return Puente.ruta(); }
+    }
     private final AudioDeviceCallback cambios = new AudioDeviceCallback() {
         @Override public void onAudioDevicesAdded(AudioDeviceInfo[] d) { h.removeCallbacks(reabrir); h.postDelayed(reabrir, 700); }
         @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] d) { onAudioDevicesAdded(d); }
@@ -70,7 +74,7 @@ public class Principal extends Activity {
         super.onCreate(b);
         Puente.act = this;
         Puente.ctx = getApplicationContext();
-        antes = Puente.ruta();
+        antes = firma();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         FrameLayout f = new FrameLayout(this);
@@ -91,7 +95,7 @@ public class Principal extends Activity {
         s.setTextZoom(100);
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
-            @Override public void onPageFinished(WebView v, String u) { web.setVisibility(View.VISIBLE); aviso.setVisibility(View.GONE); }
+            @Override public void onPageFinished(WebView v, String u) { avisaCorte(); web.setVisibility(View.VISIBLE); aviso.setVisibility(View.GONE); }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 if ("127.0.0.1".equals(r.getUrl().getHost())) return false;
                 Puente.abrir(r.getUrl().toString());
@@ -102,7 +106,10 @@ public class Principal extends Activity {
         f.addView(aviso, new FrameLayout.LayoutParams(-1, -1));
         f.addView(web, new FrameLayout.LayoutParams(-1, -1));
         f.setOnApplyWindowInsetsListener((v, i) -> {        // el teclado achica la pantalla; en pantalla completa Android ya no lo hace solo
-            v.setPadding(0, 0, 0, Build.VERSION.SDK_INT >= 30 ? i.getInsets(WindowInsets.Type.ime()).bottom : 0);
+            android.view.DisplayCutout c = Build.VERSION.SDK_INT >= 28 ? i.getDisplayCutout() : null;
+            corte = c == null ? 0 : c.getSafeInsetTop();     // cámara arriba: la página pinta detrás y corre lo suyo
+            v.setPadding(c == null ? 0 : c.getSafeInsetLeft(), 0, c == null ? 0 : c.getSafeInsetRight(), Build.VERSION.SDK_INT >= 30 ? i.getInsets(WindowInsets.Type.ime()).bottom : 0);
+            avisaCorte();
             return i;
         });
         setContentView(f);
@@ -277,7 +284,16 @@ public class Principal extends Activity {
 
     @Override public void onWindowFocusChanged(boolean si) { super.onWindowFocusChanged(si); if (si) completa(); }
 
+    private void avisaCorte() {
+        web.evaluateJavascript("document.documentElement.style.setProperty('--ct','" + Math.round(corte / getResources().getDisplayMetrics().density) + "px')", null);
+    }
+
     private void completa() {
+        if (Build.VERSION.SDK_INT >= 28) {                   // sin esto Android deja una franja negra arriba, al lado de la cámara
+            WindowManager.LayoutParams p = getWindow().getAttributes();
+            int m = Build.VERSION.SDK_INT >= 30 ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            if (p.layoutInDisplayCutoutMode != m) { p.layoutInDisplayCutoutMode = m; getWindow().setAttributes(p); }
+        }
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
             WindowInsetsController c = getWindow().getDecorView().getWindowInsetsController();

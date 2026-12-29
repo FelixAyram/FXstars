@@ -10,7 +10,7 @@ for grupo in sys.argv[1:]:
     bien = False
     for f in grupo.split(","):
         x = np.asarray(Image.open(f).convert("RGB")).astype(int)
-        n = ((abs(x - (31, 158, 203))).max(2) < 24).mean() * 100
+        n = ((abs(x - (26, 130, 205))).max(2) < 24).mean() * 100
         print(f"{f}: {x.shape[1]}x{x.shape[0]}, celeste {n:.2f} %, brillo {x.mean():.0f}")
         bien |= n >= .1
     mal |= not bien

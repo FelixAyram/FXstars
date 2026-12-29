@@ -8,7 +8,7 @@ L = C.CDLL(os.environ.get("KARAOKE_MOTOR", "libmotor.so"))
 D, F, I = C.POINTER(C.c_double), C.POINTER(C.c_float), C.POINTER(C.c_int64)
 d = lambda a: a.ctypes.data_as(D)
 f = lambda a: a.ctypes.data_as(F)
-for n, *a in (("k_abrir", C.c_int, C.c_char_p), ("k_cerrar",), ("k_voz", D), ("k_mezcla", D), ("k_retardos", C.c_double, C.c_double),
+for n, *a in (("k_abrir", C.c_int, C.c_int, C.c_int, C.c_int, C.c_char_p), ("k_entrada", C.c_int, C.c_int, C.c_char_p), ("k_mic", D), ("k_cerrar",), ("k_voz", D), ("k_mezcla", D), ("k_retardos", C.c_double, C.c_double),
               ("k_cancion", F, F, C.c_int64, C.c_double, C.c_int), ("k_notas", D, C.c_int64), ("k_play", C.c_int), ("k_ir", C.c_double),
               ("k_demo", C.c_int), ("k_aec0",), ("k_grabar", C.c_char_p), ("k_mezclar", C.c_char_p, C.c_char_p, D, C.c_char_p),
               ("k_prueba", D, C.c_int64, F), ("k_probando",), ("k_estado", D, D, C.c_int), ("k_yin", D, C.c_double, D, D),

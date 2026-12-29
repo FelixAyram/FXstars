@@ -229,3 +229,7 @@ body.tocando:not(.ambas) #toc{top:var(--alto,64px)}
 /* centrado que no corta el título cuando no entra todo (celulares) */
 #quien>:first-child{margin-top:auto}#quien>:last-child{margin-bottom:auto}
 @media (max-width:760px){#quien{padding-top:64px}}
+/* cámara arriba de la pantalla: el fondo llega hasta el borde y el contenido empieza debajo */
+.movil #home,.movil #res,.movil #quien{border-top:var(--ct,0px) solid transparent}.movil #sing{top:var(--ct,0px);box-shadow:0 calc(-1*var(--ct,0px)) 0 var(--techo,#f9dde4)}.movil .line select{max-width:62vw}
+@media (max-width:700px) and (orientation:portrait){body:not(.tocando) #top{flex-wrap:wrap;justify-content:center;gap:4px 5px;padding:1px 6px 8px}body:not(.tocando) #top #compas{order:-1;margin:0 calc(50% - 94px)}body:not(.tocando) #top #tt{display:none}body:not(.tocando) #top button{font-size:14px;padding:.4em .62em}}
+@media (max-width:480px){#res .cab{flex-direction:column;align-items:center;text-align:center;gap:4px}#res .cab>div:last-child{max-width:100%}#res .bum{max-width:calc(100% - 12px);box-sizing:border-box}#res .bum b{font-size:clamp(26px,9vw,40px)}}

@@ -1,4 +1,5 @@
 """Puente con Android: lo poco que Python no puede hacer solo. En la PC (pruebas) no hace nada."""
+import json
 import os
 import queue
 import sys
@@ -11,6 +12,10 @@ def _j():
 
 ANDROID = hasattr(sys, "getandroidapilevel")
 ruta = lambda: str(_j().ruta()) if ANDROID else os.environ.get("KARAOKE_RUTA", "parlante")
+aparatos = lambda: json.loads(str(_j().aparatos())) if ANDROID else json.loads(os.environ.get("KARAOKE_APARATOS", '{"in":[],"out":[]}'))      # [{id, name, ruta}]
+volumen = lambda: float(_j().volumen()) if ANDROID else 1.
+porque = lambda: str(_j().porque()) if ANDROID else ""              # por qué Android puede estar callando el micrófono
+abrir_mic = lambda: ANDROID and _j().abrirMic()
 foco = lambda si: ANDROID and _j().foco(si)
 abrir = lambda url: ANDROID and _j().abrir(url)
 compartir = lambda f: ANDROID and _j().compartir(f)

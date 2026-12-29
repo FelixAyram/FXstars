@@ -270,7 +270,7 @@ class App:
         elif ev in ("calt", "dormido"):
             self.cast(m)
         elif ev == "mudo":
-            self.cast(dict(ev="aviso", mal=m["fin"], msg="La entrada de la guitarra no manda señal. Revisá el cable y que no la use otro programa." if m["m"] == [2] else "El micrófono no manda sonido. Desenchufalo y volvé a enchufarlo, o fijate que no lo esté usando otro programa."
+            self.cast(dict(ev="aviso", mal=m["fin"], msg=m["msg"] if m.get("msg") else "La entrada de la guitarra no manda señal. Revisá el cable y que no la use otro programa." if m["m"] == [2] else "El micrófono no manda sonido. Desenchufalo y volvé a enchufarlo, o fijate que no lo esté usando otro programa."
                            if m["fin"] else "El micrófono está despertando: puede tardar unos segundos."))
         elif ev == "error":
             print("MOTOR:", m["msg"], flush=True)

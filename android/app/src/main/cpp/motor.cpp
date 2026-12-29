@@ -8,6 +8,7 @@
 #include <thread>
 #ifdef __ANDROID__
 #include <oboe/Oboe.h>
+#include <oboe/OboeExtensions.h>
 #endif
 #ifdef _WIN32
 #define API extern "C" __declspec(dllexport)
@@ -47,7 +48,10 @@ struct Motor {
     // entrada
     std::vector<float> ring = std::vector<float>(RSZ), hist[2] = {std::vector<float>(RSZ), std::vector<float>(RSZ)};
     std::atomic<int64_t> iw{0};
-    std::atomic<bool> con_mic{false};
+    std::atomic<bool> con_mic{false}, rearma{false};
+    std::atomic<int64_t> oidos{0}, quieto{0};                // cuadros que llegaron y cuántos hace que el micrófono no se mueve
+    std::atomic<float> pico{0};
+    float ant = 0;
     int64_t hw = 0;
     double rr = -1, fill = 0, inlat = .01, outlat = .04, back = 0, carga = 0, pk = 0, howl = 1, fph = 0, fuera = 0;
     int margen = 384, under = 0, xr = 0, hot = 0, dtail = 0;
@@ -88,6 +92,7 @@ struct Motor {
         double tg = B + margen;
         int64_t w = iw.load();
         memset(x, 0, sizeof(float) * B);
+        if (rearma.exchange(false)) rr = -1;
         if (rr < 0) {
             if (w < tg + 8) return;
             rr = w - tg;
@@ -230,11 +235,20 @@ struct Motor {
     }
     void entrada(const float *x, int n) {
         int64_t w = iw.load();
-        for (int i = 0; i < n; i++) ring[(w + i) & (RSZ - 1)] = x[i];
+        int64_t q = quieto.load();
+        float pk = pico.load() * .97f;
+        for (int i = 0; i < n; i++) {
+            ring[(w + i) & (RSZ - 1)] = x[i];
+            q = fabsf(x[i] - ant) > 1e-7f ? 0 : q + 1;       // un micrófono de verdad siempre tiene algo de ruido: quieto = mudo
+            ant = x[i];
+            pk = std::max(pk, fabsf(x[i]));
+        }
         iw = w + n;
+        quieto = q; pico = pk; oidos += n;
     }
 
-    int abrir(int mg, char *msg);
+    int abrir(int mg, int ide, int ids, int plan, char *msg);
+    bool abre_ent(int ide, int plan, std::string &e);
     void cerrar();
 };
 
@@ -265,35 +279,54 @@ void Motor::cerrar() {
     for (auto *s : {&ent, &sal}) if (*s) { (*s)->stop(); (*s)->close(); s->reset(); }
     con_mic = false;
 }
-int Motor::abrir(int mg, char *msg) {
+// Formas de abrir el micrófono. En algunos celulares una da silencio total aunque haya permiso; el motor prueba la siguiente
+static const struct { oboe::AudioApi api; oboe::PerformanceMode modo; oboe::InputPreset tipo; } PLANES[] = {
+    {oboe::AudioApi::Unspecified, oboe::PerformanceMode::LowLatency, oboe::InputPreset::VoiceRecognition},
+    {oboe::AudioApi::Unspecified, oboe::PerformanceMode::None, oboe::InputPreset::Generic},
+    {oboe::AudioApi::OpenSLES, oboe::PerformanceMode::LowLatency, oboe::InputPreset::Generic},
+    {oboe::AudioApi::Unspecified, oboe::PerformanceMode::None, oboe::InputPreset::Camcorder},
+    {oboe::AudioApi::Unspecified, oboe::PerformanceMode::None, oboe::InputPreset::VoiceCommunication},
+    {oboe::AudioApi::OpenSLES, oboe::PerformanceMode::None, oboe::InputPreset::VoiceCommunication}};
+static const int NPLANES = sizeof PLANES / sizeof *PLANES;
+
+bool Motor::abre_ent(int ide, int plan, std::string &e) {
+    con_mic = false;
+    if (ent) { ent->stop(); ent->close(); ent.reset(); }
+    const auto &q = PLANES[((plan % NPLANES) + NPLANES) % NPLANES];
+    oboe::AudioStreamBuilder a;
+    a.setDirection(oboe::Direction::Input)->setAudioApi(q.api)->setPerformanceMode(q.modo)->setSharingMode(oboe::SharingMode::Shared)
+        ->setFormat(oboe::AudioFormat::Float)->setFormatConversionAllowed(true)->setChannelCount(1)->setChannelConversionAllowed(true)
+        ->setSampleRate(FS)->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium)
+        ->setInputPreset(q.tipo)->setDeviceId(ide)->setDataCallback(vuelta)->setErrorCallback(vuelta);
+    quieto = 0; oidos = 0; pico = 0;
+    oboe::Result r = a.openStream(ent);
+    if (r == oboe::Result::OK) r = ent->requestStart();
+    if (r != oboe::Result::OK) { e += std::string("mic:") + oboe::convertToText(r) + " "; ent.reset(); return false; }
+    inlat = (double)ent->getFramesPerBurst() * 2 / FS;
+    rearma = true;
+    return con_mic = true;
+}
+int Motor::abrir(int mg, int ide, int ids, int plan, char *msg) {
     cerrar();
     if (!vuelta) vuelta = new Vuelta(this);
+    oboe::OboeExtensions::setMMapEnabled(false);             // el camino directo a la placa da silencio o suena bajito en varios celulares
     roto = false;
     margen = mg; under = 0; rr = -1; iw = 0; nresto = 0; fill = B + mg; xr = 0;
     cero_aec = true;
     std::string e;
-    oboe::AudioStreamBuilder a;
-    a.setDirection(oboe::Direction::Input)->setPerformanceMode(oboe::PerformanceMode::LowLatency)->setSharingMode(oboe::SharingMode::Shared)
-        ->setFormat(oboe::AudioFormat::Float)->setFormatConversionAllowed(true)->setChannelCount(1)->setChannelConversionAllowed(true)
-        ->setSampleRate(FS)->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium)
-        ->setInputPreset(oboe::InputPreset::VoiceRecognition)->setDataCallback(vuelta)->setErrorCallback(vuelta);
-    oboe::Result r = a.openStream(ent);
-    if (r == oboe::Result::OK) r = ent->requestStart();
-    if (r == oboe::Result::OK) con_mic = true;
-    else { e += std::string("mic:") + oboe::convertToText(r) + " "; ent.reset(); }
+    abre_ent(ide, plan, e);
     oboe::AudioStreamBuilder b;
     b.setDirection(oboe::Direction::Output)->setPerformanceMode(oboe::PerformanceMode::LowLatency)->setSharingMode(oboe::SharingMode::Shared)
         ->setFormat(oboe::AudioFormat::Float)->setFormatConversionAllowed(true)->setChannelCount(2)->setChannelConversionAllowed(true)
-        ->setSampleRate(FS)->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium)
+        ->setSampleRate(FS)->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium)->setDeviceId(ids)
         ->setUsage(oboe::Usage::Media)->setContentType(oboe::ContentType::Music)->setDataCallback(vuelta)->setErrorCallback(vuelta);
-    r = b.openStream(sal);
+    oboe::Result r = b.openStream(sal);
     if (r == oboe::Result::OK) {
         sal->setBufferSizeInFrames(std::max(sal->getFramesPerBurst() * 2, 2 * B));
         outlat = (double)sal->getBufferSizeInFrames() / FS + .02;
         r = sal->requestStart();
     }
     if (r != oboe::Result::OK) { e += std::string("salida:") + oboe::convertToText(r); sal.reset(); }
-    if (con_mic) inlat = (double)ent->getFramesPerBurst() * 2 / FS;
     snprintf(msg, 200, "%s", e.c_str());
     return (con_mic ? 1 : 0) | (sal ? 2 : 0);
 }
@@ -301,7 +334,8 @@ int Motor::abrir(int mg, char *msg) {
 static std::thread hilo;
 static std::atomic<bool> corre{false};
 void Motor::cerrar() { corre = false; if (hilo.joinable()) hilo.join(); con_mic = false; }
-int Motor::abrir(int mg, char *msg) {
+bool Motor::abre_ent(int, int, std::string &) { quieto = 0; oidos = 0; rearma = true; return con_mic = true; }
+int Motor::abrir(int mg, int, int, int, char *msg) {
     cerrar();
     margen = mg; rr = -1; iw = 0; nresto = 0; msg[0] = 0; cero_aec = true;
     con_mic = corre = true;
@@ -320,7 +354,20 @@ int Motor::abrir(int mg, char *msg) {
 
 static Motor &M() { static Motor *m = new Motor; return *m; }
 
-API int k_abrir(int margen, char *msg) { return M().abrir(margen, msg); }
+API int k_abrir(int margen, int ide, int ids, int plan, char *msg) { return M().abrir(margen, ide, ids, plan, msg); }
+API int k_entrada(int ide, int plan, char *msg) {            // otro intento con el micrófono, sin cortar la música
+    std::string e;
+    bool ok = M().abre_ent(ide, plan, e);
+    snprintf(msg, 200, "%s", e.c_str());
+    return ok;
+}
+API void k_mic(double *o) {                                  // cuadros recibidos, cuadros mudos, pico, aparato, Hz del aparato, AAudio
+    auto &m = M();
+    o[0] = (double)m.oidos; o[1] = (double)m.quieto; o[2] = m.pico; o[3] = o[4] = o[5] = 0;
+#ifdef __ANDROID__
+    if (auto s = m.ent) { o[3] = s->getDeviceId(); o[4] = s->getSampleRate(); o[5] = s->getAudioApi() == oboe::AudioApi::AAudio; }
+#endif
+}
 API void k_cerrar() { M().cerrar(); }
 API void k_voz(const double *p) { auto &m = M(); std::lock_guard<std::mutex> l(m.mp); memcpy(m.np, p, sizeof m.np); m.hay_p = true; }
 API void k_mezcla(const double *g) { auto &m = M(); m.song = g[0]; m.master = g[1]; m.vocal = g[2]; m.rsize = g[3]; m.rdamp = g[4]; m.dtime = g[5]; m.dfb = g[6]; }

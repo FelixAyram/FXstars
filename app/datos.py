@@ -94,8 +94,13 @@ class Store:
                 if c and (c.get("snr") or 0) > 85:
                     self.s["voice"][i].update(gain=3.0, gate_db=-46.0, denoise=.2, eq_low=0.0, eq_mid=1.0, eq_high=2.0, hpf=90.0, aec_supp=.4)
                     self.s["calib"][i] = None
+            if MOVIL and not d.get("vozalta"):       # una sola vez: la voz del cantante casi no se oía en el parlante del celular
+                if self.s["mix"]["vocal"] == .15:
+                    self.s["mix"]["vocal"] = .4
+                self.s["vozalta"] = True
         except FileNotFoundError:
-            pass
+            if MOVIL:
+                self.s["mix"]["vocal"], self.s["vozalta"] = .4, True
         except ValueError:                       # archivo dañado: se guarda aparte
             os.replace(self.f, self.f + ".roto")
         self.db = sqlite3.connect(os.path.join(folder, "puntajes.db"), check_same_thread=False)

@@ -51,6 +51,58 @@ public final class Puente {
         return bt ? "bt" : "parlante";
     }
 
+    /** Nombre para mostrar, o null si no sirve para cantar (llamadas, radio, auricular de la oreja). */
+    private static String nombre(AudioDeviceInfo d) {
+        String p = String.valueOf(d.getProductName()).trim(), dir = Build.VERSION.SDK_INT >= 28 ? d.getAddress() : "";
+        switch (d.getType()) {
+            case AudioDeviceInfo.TYPE_BUILTIN_MIC: return dir.contains("back") ? "Micrófono de atrás" : dir.contains("front") || dir.contains("top") ? "Micrófono de arriba" : "Micrófono principal";
+            case AudioDeviceInfo.TYPE_BUILTIN_SPEAKER: return "Parlante";
+            case AudioDeviceInfo.TYPE_WIRED_HEADSET: return d.isSource() ? "Micrófono de los auriculares" : "Auriculares con cable";
+            case AudioDeviceInfo.TYPE_WIRED_HEADPHONES: return "Auriculares con cable";
+            case AudioDeviceInfo.TYPE_LINE_ANALOG: return "Entrada de línea";
+            case AudioDeviceInfo.TYPE_USB_DEVICE: case AudioDeviceInfo.TYPE_USB_HEADSET: case AudioDeviceInfo.TYPE_USB_ACCESSORY: return "USB: " + p;
+            case AudioDeviceInfo.TYPE_HDMI: return d.isSink() ? "Tele (HDMI)" : null;
+            case AudioDeviceInfo.TYPE_BLUETOOTH_A2DP: case 26: case 27: return d.isSink() ? "Bluetooth: " + p : null;      // el micrófono Bluetooth pasa todo a calidad de llamada
+            default: return null;
+        }
+    }
+
+    private static org.json.JSONArray lista(int cual) throws org.json.JSONException {
+        org.json.JSONArray r = new org.json.JSONArray();
+        java.util.Set<String> ya = new java.util.HashSet<>();
+        for (AudioDeviceInfo d : audio().getDevices(cual)) {
+            String n = nombre(d);
+            if (n == null || !ya.add(n)) continue;
+            int t = d.getType();
+            r.put(new org.json.JSONObject().put("id", d.getId()).put("name", n)
+                .put("ruta", t == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER || t == AudioDeviceInfo.TYPE_HDMI ? "parlante" : n.startsWith("Bluetooth") ? "bt" : "cable"));
+        }
+        return r;
+    }
+
+    /** Lo que se puede elegir para cantar y para escuchar. */
+    public static String aparatos() throws org.json.JSONException {
+        return new org.json.JSONObject().put("in", lista(AudioManager.GET_DEVICES_INPUTS)).put("out", lista(AudioManager.GET_DEVICES_OUTPUTS)).toString();
+    }
+
+    public static double volumen() {
+        return (double) audio().getStreamVolume(AudioManager.STREAM_MUSIC) / Math.max(1, audio().getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+    }
+
+    /** Otra app pudo dejar el micrófono silenciado para todo el celular. */
+    public static void abrirMic() {
+        if (audio().getMode() == AudioManager.MODE_NORMAL && audio().isMicrophoneMute()) audio().setMicrophoneMute(false);
+    }
+
+    public static String porque() {
+        AudioManager a = audio();
+        if (a.getMode() != AudioManager.MODE_NORMAL) return "Hay una llamada en curso y el celular no comparte el micrófono. Cortala y volvé a entrar.";
+        if (a.isMicrophoneMute()) return "El micrófono del celular está silenciado. Activalo desde los botones rápidos.";
+        if (Build.VERSION.SDK_INT >= 29) for (android.media.AudioRecordingConfiguration c : a.getActiveRecordingConfigurations())
+            if (c.isClientSilenced()) return "Android está callando el micrófono. Bajá los botones rápidos del celular y fijate que «Acceso al micrófono» esté prendido. Si está, otra app lo está usando (una grabadora, una llamada o el asistente de voz): cerrala y volvé a entrar.";
+        return "";
+    }
+
     /** Que la música de otras apps se calle mientras cantás. */
     public static synchronized void foco(boolean si) {
         if (Build.VERSION.SDK_INT < 26) {
