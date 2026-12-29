@@ -1,0 +1,32 @@
+# Suma a una versión ya publicada el APK firmado en la PC (rama apk-firmado). Revisa que sea de ese código y que tenga la firma de siempre.
+name: Publicar Android
+on:
+  workflow_dispatch:
+    inputs:
+      version: {description: "Etiqueta de la versión, por ejemplo v1.5.0", required: true}
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      V: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - name: Revisar
+        run: |
+          git fetch -q origin apk-firmado && git show FETCH_HEAD:karaoke.apk > Karaoke-Fstars.apk
+          C=$(git show FETCH_HEAD:commit.txt | tr -d '\r\n ')
+          git diff --stat --exit-code "$C" "refs/tags/$V" -- app web LICENCIAS.txt android/app android/build.gradle android/settings.gradle android/gradle.properties || { echo "::error::El APK firmado es de otro código"; exit 1; }
+          B=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $B/apksigner verify --print-certs Karaoke-Fstars.apk | grep -i "SHA-256 digest" | grep -qi "$(tr -d '\r\n ' < android/firma.txt)" || { echo "::error::La firma no es la de siempre"; exit 1; }
+          $B/aapt2 dump badging Karaoke-Fstars.apk | grep "versionName='${V#v}'" || { echo "::error::La versión no coincide con la etiqueta"; exit 1; }
+      - name: Publicar
+        run: |
+          gh release download "$V" -p SHA256.txt
+          { grep -v 'Karaoke-Fstars\.apk' SHA256.txt; sha256sum Karaoke-Fstars.apk; } > n.txt && mv n.txt SHA256.txt && cat SHA256.txt
+          gh release upload "$V" Karaoke-Fstars.apk SHA256.txt --clobber
+          gh release edit "$V" --notes-file empaquetar/novedades.md

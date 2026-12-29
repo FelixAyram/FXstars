@@ -1,12 +1,12 @@
 ## Lo nuevo de la 1.5.0
 
 - **Volúmenes después de cantar:** al terminar, y también en Grabaciones, regulás tu voz, la del cantante, el instrumental y la música, y guardás la mezcla. Sirve para lo que grabes desde esta versión.
-- **Guitarra eléctrica por cable (en prueba):** en Tocar, la app puede escuchar la guitarra por la entrada de línea en lugar del micrófono.
+- **Guitarra eléctrica por cable (en Windows, en prueba):** en Tocar, la app puede escuchar la guitarra por la entrada de línea en lugar del micrófono.
 - **Aplausos nuevos**, cortos, suaves y variados.
 - **Las portadas vuelven a cargar**, y la imagen del inicio ya no cambia a mitad de la presentación.
 - **Menos uso del procesador** en los menús, ícono nuevo y arreglos.
 
-**Si venís de una versión anterior**, esta vez bajá el instalador de acá abajo y abrilo encima: el proyecto cambió de dirección y la app vieja no puede actualizarse sola. Las próximas sí se instalan solas.
+**Si venís de una versión anterior**, esta vez bajá la app de acá abajo e instalala encima: el proyecto cambió de dirección y la app vieja no puede actualizarse sola. Las próximas sí se instalan solas.
 
 ## Lo que ya traía la 1.4.0
 
@@ -59,7 +59,7 @@ Si ya tenías la app, instalá esta encima: tus perfiles, puntajes y grabaciones
 
 ### Android
 
-Esta versión es solo para Windows. Para el celular sigue disponible la [1.3.0](https://github.com/FelixAyram/FXstars/releases/download/v1.3.0/Karaoke-Fstars.apk).
+**Karaoke-Fstars.apk**: abrilo desde el celular. Android te va a pedir permiso para instalar apps desde el navegador, porque no viene de Play Store. Se instala encima de la versión anterior y conserva tus datos. Para Android 7 o más nuevo.
 
 ### Windows
 
