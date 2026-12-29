@@ -8,4 +8,4 @@ Mientras cantás: Esc pausa, C controles, F pantalla completa.
 Tus perfiles y puntajes quedan en la carpeta "datos" y tus grabaciones en
 "grabaciones". Si algo falla, el detalle está en datos\registro.txt.
 
-https://github.com/FelixAyram/Karaoke-Fstars
+https://github.com/FelixAyram/FXstars

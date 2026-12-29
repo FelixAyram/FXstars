@@ -10,17 +10,17 @@ Karaoke para Windows y Android con cualquier canción de YouTube: letra sincroni
 
 ## Descargar
 
-### [⬇ Descargar el instalador para Windows](https://github.com/FelixAyram/Karaoke-Fstars/releases/latest/download/Karaoke-Fstars-Instalador.exe)
+### [⬇ Descargar el instalador para Windows](https://github.com/FelixAyram/FXstars/releases/latest/download/Karaoke-Fstars-Instalador.exe)
 
 Doble clic y listo: trae todo incluido, no pide permisos de administrador y deja un acceso directo en el escritorio.
 
-¿Preferís no instalar? Bajá la [versión portátil](https://github.com/FelixAyram/Karaoke-Fstars/releases/latest/download/Karaoke-Fstars-Portable.zip), hacé clic derecho en el ZIP, **Extraer todo**, y abrí **Karaoke Fstars.exe**.
+¿Preferís no instalar? Bajá la [versión portátil](https://github.com/FelixAyram/FXstars/releases/latest/download/Karaoke-Fstars-Portable.zip), hacé clic derecho en el ZIP, **Extraer todo**, y abrí **Karaoke Fstars.exe**.
 
 Si Windows muestra "Windows protegió su PC", es porque el archivo no está firmado: **Más información** y después **Ejecutar de todas formas**.
 
 Necesita Windows 10 u 11 de 64 bits, internet, un micrófono y unos 2 GB libres.
 
-### [⬇ Descargar para Android](https://github.com/FelixAyram/Karaoke-Fstars/releases/download/v1.3.0/Karaoke-Fstars.apk)
+### [⬇ Descargar para Android](https://github.com/FelixAyram/FXstars/releases/download/v1.3.0/Karaoke-Fstars.apk)
 
 ![La app en un celular acostado, con las notas y la letra](fotos/celular.jpg)
 

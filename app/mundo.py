@@ -6,7 +6,7 @@ import urllib.parse
 
 import aiohttp
 
-REPO = "FelixAyram/Karaoke-Fstars"
+REPO = "FelixAyram/FXstars"
 TABLA = f"https://raw.githubusercontent.com/{REPO}/ranking/mundial.json"
 _cache = [0, None]
 

@@ -76,7 +76,7 @@ def buscar(cada=86400):
 
 
 # ---- la app ---------------------------------------------------------------
-REPO = "https://github.com/FelixAyram/Karaoke-Fstars/releases/"
+REPO = "https://github.com/FelixAyram/FXstars/releases/"
 PRUEBA = os.environ.get("KARAOKE_NUEVA")            # solo para las pruebas automáticas: otra lista de versiones
 NUEVA = os.path.join(HERE, "datos", "actualizacion")
 INTENTOS = os.path.join(NUEVA, "intentos.json")
@@ -84,7 +84,7 @@ INTENTOS = os.path.join(NUEVA, "intentos.json")
 
 def version_nueva():
     """dict(v, url, sha, n) si hay una versión más nueva; url es None si solo se puede bajar a mano."""
-    d = _json(PRUEBA or "https://api.github.com/repos/FelixAyram/Karaoke-Fstars/releases/latest")
+    d = _json(PRUEBA or "https://api.github.com/repos/FelixAyram/FXstars/releases/latest")
     v = ".".join(map(str, num(d["tag_name"])))
     if num(v) <= num(VERSION):
         return None
