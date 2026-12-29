@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import sys
 
-from . import MOVIL, cuenta
+from . import HERE, MOVIL, cuenta
 
 NOWIN = 0x08000000 if sys.platform == "win32" else 0
 
@@ -33,7 +33,16 @@ def ffmpeg():
 def _opts(**k):
     if MOVIL:
         o = dict(quiet=True, no_warnings=True, noprogress=True, noplaylist=True, socket_timeout=15, retries=5, fragment_retries=5,
-                 concurrent_fragment_downloads=4, fixup="never", js_runtimes={"quickjs": {"path": os.environ.get("KARAOKE_QJS")}})
+                 concurrent_fragment_downloads=4, fixup="never", js_runtimes={"quickjs": {"path": os.environ.get("KARAOKE_QJS")}},
+                 cachedir=os.path.join(HERE, "datos", "yt"))
+        try:        # leer el reproductor de YouTube le lleva un minuto al celular: se guarda ya leído hasta que YouTube lo cambie
+            from yt_dlp.extractor.youtube.jsc._builtin.ejs import EJSBaseJCP
+            EJSBaseJCP._ENABLE_PREPROCESSED_PLAYER_CACHE = True
+            v = sorted(glob.glob(os.path.join(HERE, "datos", "yt", "*", "player*")), key=os.path.getmtime)
+            for a in v[:-3]:                                 # pesan unos megas cada uno y yt-dlp no los borra
+                os.remove(a)
+        except (ImportError, OSError):
+            pass
         return {**o, **k}
     deno = os.path.join(os.path.dirname(sys.executable), "deno.exe" if sys.platform == "win32" else "deno")
     o = dict(quiet=True, no_warnings=True, noprogress=True, noplaylist=True, socket_timeout=15, retries=5,
@@ -191,7 +200,7 @@ def fetch(inf, folder, kind, height=720, hook=None):
     if old:
         return old[0]
     if kind == "audio":
-        f = "bestaudio[ext=m4a]/bestaudio/best"
+        f = "bestaudio[ext=webm][acodec=opus]/bestaudio[ext=m4a]/bestaudio/best" if MOVIL else "bestaudio[ext=m4a]/bestaudio/best"    # Opus se decodifica dentro de la app, mucho más rápido
     else:
         f = (f"bestvideo[height<={height}][vcodec^=avc1]/bestvideo[height<={height}][ext=webm]/"
              f"bestvideo[height<={height}]/best[height<={height}]/best")

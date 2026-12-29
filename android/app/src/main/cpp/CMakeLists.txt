@@ -10,15 +10,18 @@ set(FETCHCONTENT_QUIET OFF)
 FetchContent_Declare(stretch URL https://github.com/Signalsmith-Audio/signalsmith-stretch/archive/refs/tags/1.1.0.tar.gz SOURCE_SUBDIR nada)
 FetchContent_MakeAvailable(stretch)
 
-add_library(motor SHARED motor.cpp medios.cpp)
+add_library(motor SHARED motor.cpp medios.cpp analisis.cpp)
 target_include_directories(motor PRIVATE ${stretch_SOURCE_DIR})
 target_compile_options(motor PRIVATE -O3 -ffast-math -fvisibility=hidden)
 
 if(ANDROID)
   FetchContent_Declare(oboe URL https://github.com/google/oboe/archive/refs/tags/1.9.3.tar.gz)
   FetchContent_Declare(quickjs URL https://github.com/quickjs-ng/quickjs/archive/refs/tags/v0.15.1.tar.gz SOURCE_SUBDIR nada)
-  FetchContent_MakeAvailable(oboe quickjs)
-  target_link_libraries(motor PRIVATE oboe mediandk log)
+  FetchContent_Declare(opus URL https://github.com/xiph/opus/archive/refs/tags/v1.5.2.tar.gz)
+  set(OPUS_INSTALL_PKG_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+  set(OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+  FetchContent_MakeAvailable(oboe quickjs opus)
+  target_link_libraries(motor PRIVATE oboe opus mediandk log)
   # YouTube pide resolver JavaScript: yt-dlp usa este intérprete. Va con nombre de biblioteca porque
   # Android solo deja ejecutar lo que se instala como tal
   file(GLOB qjs_c ${quickjs_SOURCE_DIR}/quickjs.c ${quickjs_SOURCE_DIR}/quickjs-libc.c ${quickjs_SOURCE_DIR}/libregexp.c ${quickjs_SOURCE_DIR}/libunicode.c

@@ -774,6 +774,11 @@ class Engine:
         X = np.take(self.capt[i], k, mode="wrap") * HAN
         if (R * R).mean() < 1e-7 or (X * X).mean() < 1e-11:
             return C, None
+        return self.demora(R, X, C)
+
+    @staticmethod
+    def demora(R, X, C):
+        n = len(R)
         R, X = np.fft.rfft(R), np.fft.rfft(X)
         c = X * np.conj(R) / (np.abs(R) * np.abs(X) + 1e-9)
         c[:int(250 * n / FS)] = 0                   # graves del cuarto y siseo no dicen nada

@@ -147,7 +147,8 @@ public class Principal extends Activity {
                 Os.setenv("KARAOKE_DIR", d.getPath(), true);
                 Os.setenv("KARAOKE_QJS", getApplicationInfo().nativeLibraryDir + "/libqjs.so", true);
                 if ("1".equals(prop("debug.karaoke"))) {
-                    Os.setenv("KARAOKE_DEMO", "1", true);
+                    Os.setenv("KARAOKE_REGISTRO", getExternalFilesDir(null).getPath(), true);
+                    if ("1".equals(prop("debug.karaoke.canta"))) Os.setenv("KARAOKE_DEMO", "1", true);
                     if (!prop("debug.karaoke.nueva").isEmpty()) Os.setenv("KARAOKE_NUEVA", prop("debug.karaoke.nueva"), true);
                 }
                 System.loadLibrary("motor");

@@ -4,6 +4,8 @@ import numpy as np
 
 from . import MOVIL
 
+if MOVIL:
+    from .nativo import repetir
 from .dsp import B, DEC, DEFAULTS, FS, NYIN, VoiceState, yin
 
 NW = 2048
@@ -91,6 +93,10 @@ def lectura(ruido, voz, p):
     v.set({**DEFAULTS, **p, "aec": 0, "agc": 0, "monitor": 0})
     nada, r = np.zeros((2, B)), []
     for x in (ruido, voz):
+        if MOVIL:                                          # en Python tardaría minutos
+            o = repetir(v.p, x, B)
+            r.append(np.column_stack([np.arange(len(o)) * B / FS, o[:, 1:]])[o[:, 0] > 0])
+            continue
         d = []
         for i in range(0, len(x) - B, B):
             if v.run(x[i:i + B].copy(), nada):

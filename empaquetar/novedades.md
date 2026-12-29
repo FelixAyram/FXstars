@@ -1,3 +1,19 @@
+## Lo nuevo de la 1.5.2
+
+Arreglos para **Android**:
+
+- **Ya no canta solo:** por el parlante, la app tomaba la música y la voz del cantante como si fueran tuyas. Ahora las reconoce y las resta, y mide sola cuánto tarda tu celular en devolver el sonido.
+- **Te escucha aunque el volumen esté alto:** antes, con el parlante fuerte, descartaba tu voz junto con la música.
+- **Tu voz queda grabada limpia:** al terminar, la app saca de la grabación la música que entró por el parlante. Tarda unos segundos más en armarla.
+- **Volúmenes en tiempo real:** después de cantar, tocá Escuchar y mové tu voz, el cantante, el instrumental o la música: se oye al instante.
+- **Las canciones cargan mucho más rápido:** el sonido se prepara usando todos los núcleos del celular.
+- **Más liviana:** gasta mucho menos en los menús, así el celular no se calienta.
+- **Subir y bajar la página ya no mueve los deslizadores:** cambian solo si los llevás de costado.
+- **Calibrar funciona:** ya no se corta al terminar de cantar, y la música del menú se calla mientras mide.
+- **«Escucharme» también por el parlante o Bluetooth**, desde el inicio.
+
+En Windows no cambia nada importante.
+
 ## Lo nuevo de la 1.5.1
 
 Arreglos para **Android**:

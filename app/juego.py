@@ -253,13 +253,15 @@ AYUDA = 4                             # cuánto se afloja el margen cuando el ti
 TOPE = 4.5                              # más que esto taparía a quien canta bajito
 PASO, PASO_T = -4.0, -4.0               # medido con grabaciones reales y simuladas: sin y con el timbre aprendido
 SOLO = (12.0, 8.0)                      # rap con parlante: dB bajo lo más fuerte y dB sobre el eco para creer que suena la persona
+RESTO = (5.0, 11.0)                     # celular: dB sobre lo que queda de la música, con nota y sin nota, para creer que es la persona
+CERCA_ARM = 7.0
 UMBRAL = 0.0                            # con la medida por armónicos: desde acá es la persona y no el parlante
 
 
 class Game:
     """jug: [dict(pid, mic, who)] en orden. Varios pueden compartir micrófono: cada medición va a quien le toca."""
 
-    def __init__(self, lines, jug, level, auto, gates, bleed=True, margen=(-9, -9)):
+    def __init__(self, lines, jug, level, auto, gates, bleed=True, margen=(-9, -9), adapta=False):
         self.p = [Player(i, lines, level, auto, j["mic"], j["who"], j.get("pid")) for i, j in enumerate(jug)]
         self.gate, self.bleed, self.margen = gates, bleed, list(margen)
         self.db = [-120.0, -120.0]
@@ -269,7 +271,34 @@ class Game:
         self.t = 0.0
         self.alto = [-120.0, -120.0]
         self.huella = [None, None]           # timbre de quien canta en cada micrófono (app/huella.py)
+        self.adapta = adapta                 # compara con lo que queda después de limpiar, y no con toda la música que vuelve
+        self.queda = [[[], [], None, 0] for _ in (0, 1)]       # últimas mediciones contra el eco, en total y en los armónicos; base; cuántas
         self.junta = [[0.0, 0.0, 9], [0.0, 0.0, 9]]      # evidencia de esta nota: valor, altura, mediciones sin nota
+
+    def base(self, i, sobre, arm):
+        """Cuánto queda de la música después de limpiarla, en dB contra el eco. Con el volumen alto la voz queda muy por debajo de la
+        música y aun así se destaca de ese resto. Sale de los momentos más callados de los últimos 20 segundos."""
+        q = self.queda[i]
+        q[0].append(sobre)
+        if arm is not None:
+            q[1].append(arm)
+        q[3] += 1
+        if q[3] % 25 == 0:
+            del q[0][:-1900], q[1][:-1200]
+            if len(q[0]) > 250 and len(q[1]) > 40:
+                a, b = (sorted(z)[len(z) // 4] for z in q[:2])
+                a = min(0.0, a)
+                q[2] = a, min(0.0, b, a + CERCA_ARM)        # si canta sin pausas, los armónicos medidos son casi todos suyos
+        return q[2]
+
+    def destaca(self, i, midi, sobre, arm):
+        """Lo mismo que persona(), contra lo que queda de la música. Una nota nueva empieza con la duda en contra, y un golpe suelto no
+        alcanza: tiene que sostenerse. Medido con grabaciones de un celular a volumen máximo."""
+        d = .6 * max(-20.0, min(RESTO[0] + 6, sobre)) + .4 * max(-20.0, min(RESTO[0] + 6, arm)) - RESTO[0]
+        j = self.junta[i]
+        j[0] = d - 3 if abs(midi - j[1]) > 1.5 or j[2] > 6 else j[0] + .2 * (d - j[0])
+        j[1], j[2] = midi, 0
+        return j[0]
 
     def persona(self, i, midi, sobre, arm, h, x, t):
         """Cuánto se parece esta nota a alguien cantando y no al parlante. Tres pistas: cuánto supera al eco en total, cuánto lo
@@ -305,18 +334,22 @@ class Game:
             if len(c) > 60:                                 # aprendido en este tema: el cuarto y el volumen cambian
                 m = max(m, min(TOPE, sorted(c)[int(len(c) * .9)] + 1))
             sobre = db - f[5]
+            b = self.base(i, sobre, f[7] if len(f) > 7 and midi > 0 and clar > CLARA else None) if self.adapta else None
+            piso = b[0] if b else 0.0
+            if b:
+                m = min(m, piso + RESTO[1])
             h = self.huella[i] if len(f) > 6 and f[6] is not None else None
             if h:
                 x = np.asarray(f[6])
-                if sobre < 2 and (len(f) < 8 or f[7] is None or f[7] < 0):
+                if sobre < (min(2, piso + 3) if b else 2) and (len(f) < 8 or f[7] is None or f[7] < 0):
                     h.par.suma(x)                           # esto seguro es el parlante
-                elif act and sobre > 13 and clar > .45:
+                elif act and sobre > (min(13, piso + 16) if b else 13) and clar > .45:
                     h.voz.suma(x)                           # y esto, seguro la persona
                 if h.lista:
                     q = h.mira(x)
                     m = m - AYUDA if q > 0 else min(TOPE + 3, m + min(3, -.6 * q))
             if len(f) > 7 and f[7] is not None and midi > 0 and clar > CLARA:
-                act = act and self.persona(i, midi, sobre, f[7], h, f[6], t) >= UMBRAL
+                act = act and (self.destaca(i, midi, sobre - b[0], f[7] - b[1]) if b else self.persona(i, midi, sobre, f[7], h, f[6], t)) >= UMBRAL
             else:
                 self.junta[i][2] += 1
                 if sobre < m:
@@ -333,7 +366,7 @@ class Game:
             if p not in q:
                 p.last = t
         self.alto[i] = max(db, self.alto[i] - .12)          # lo más fuerte de hace un rato (baja 11 dB por segundo)
-        if act and len(f) > 6 and f[6] is not None and db > self.alto[i] - SOLO[0] and (f[5] <= -80 or db - f[5] > SOLO[1]):
+        if act and len(f) > 6 and f[6] is not None and db > self.alto[i] - SOLO[0] and (f[5] <= -80 or db - f[5] > min(SOLO[1], self.queda[i][2][0] + 12 if self.adapta and self.queda[i][2] else SOLO[1])):
             for p in q:                                     # en los huecos entre sílabas se cuela el disco: ahí no se compara
                 p.silaba(t, f[6])
         r = [p.feed(t, midi, clar, db, act) for p in q]

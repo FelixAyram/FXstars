@@ -14,6 +14,7 @@ from .engine import B, Engine
 from .nativo import L, d, f
 
 REFUERZO = 2.2      # la canción se nivela con mucho aire; en un celular tiene que sonar como YouTube. El limitador cuida los picos
+HILOS = min(4, max(2, (os.cpu_count() or 4) // 2))      # para limpiar la voz: el resto queda para la app
 PLANES = 6           # formas de abrir el micrófono que conoce motor.cpp
 NOMBRE = dict(parlante="Parlante del celular", cable="Auriculares con cable", bt="Bluetooth")
 
@@ -34,7 +35,7 @@ class Motor(Engine):
         self.v = [self]
         self.song = self.cal = self.crudo = None
         self.cfg = dict(margin=384)
-        self.e, self.fr = np.zeros(15), np.zeros((256, 5))
+        self.e, self.fr = np.zeros(15), np.zeros((256, 19))
         self.ruta = "parlante"
         self.despierto = True
         self.playing = False
@@ -190,23 +191,8 @@ class Motor(Engine):
             L.k_grabar(os.fsencode(self.crudo) if self.crudo else None)
         elif c == "save":
             L.k_grabar(None)
-            ok, path = False, m["path"]
-            if self.crudo:
-                p, g, msg = self.p, self.g, C.create_string_buffer(200)
-                ok = bool(L.k_mezclar(os.fsencode(self.crudo), os.fsencode(path), d(np.array(
-                    [g["rev_size"], g["rev_damp"], g["del_time"], g["del_fb"], p["pan"], p["reverb"], p["delay"], 1, 1, 0, 1], np.float64)), msg))
-                if msg.value:
-                    print("GRABACIÓN:", msg.value.decode("utf8", "replace"), flush=True)
-                if ok and m.get("capas"):                    # las partes quedan, para poder cambiar los volúmenes después
-                    os.replace(self.crudo, os.path.join(m["capas"], "crudo.tmp"))
-                    with open(os.path.join(m["capas"], "receta.json"), "w") as h:
-                        json.dump([g["rev_size"], g["rev_damp"], g["del_time"], g["del_fb"], p["pan"], p["reverb"], p["delay"]], h)
-                elif os.path.exists(self.crudo):
-                    os.remove(self.crudo)
-                if not ok and os.path.exists(path):
-                    os.remove(path)
-                self.crudo = None
-            self.tell(ev="saved", path=path, ok=ok)
+            toma, self.crudo = self.crudo, None
+            threading.Thread(target=self.arma, args=(m, toma, self.receta(), np.array(self.v_p(), np.float64)), daemon=True).start()
         elif c == "mezcla":
             threading.Thread(target=self.remezcla, args=(m,), daemon=True).start()
         elif c == "calx":
@@ -217,29 +203,115 @@ class Motor(Engine):
         elif c == "quit":
             L.k_cerrar()
 
-    def remezcla(self, m):
-        """La misma grabación con otros volúmenes, desde las partes que quedaron guardadas."""
-        ok, tmp, v = False, m["path"] + ".tmp", m["vol"]
+    def receta(self):
+        p, g = self.p, self.g
+        return [g["rev_size"], g["rev_damp"], g["del_time"], g["del_fb"], p["pan"], p["reverb"], p["delay"]]
+
+    def v_p(self):
+        return [float(self.p.get(k, DEFAULTS[k])) for k in PARAMS]
+
+    def nativa(self, que, f, *a):
+        msg = C.create_string_buffer(200)
+        t = time.time()
+        ok = bool(f(*a, msg))
+        print(f"{que}: {'bien' if ok else 'mal'} en {time.time() - t:.1f} s", msg.value.decode("utf8", "replace"), flush=True)
+        return ok
+
+    def arma(self, m, toma, receta, pv):
+        """Con la canción terminada, y sin frenar lo que sigue: limpia la voz, separa las partes y arma la grabación."""
+        ok, path, d0 = False, m["path"], m["capas"]
         try:
-            with open(os.path.join(os.path.dirname(m["crudo"]), "receta.json")) as h:
-                g = json.load(h)
-            msg = C.create_string_buffer(200)
-            ok = bool(L.k_mezclar(os.fsencode(m["crudo"]), os.fsencode(tmp), d(np.array(g + [v["musica"], v["instrumental"], v["cantante"], v["voz"]], np.float64)), msg))
-            if msg.value:
-                print("MEZCLA:", msg.value.decode("utf8", "replace"), flush=True)
-            if ok:
-                os.replace(tmp, m["path"])
+            if toma and os.path.exists(toma):
+                mia, partes = os.path.join(d0, "toma.tmp"), os.path.join(d0, "partes.pcm")
+                os.replace(toma, mia)                        # la próxima canción graba en su propio archivo
+                ok = self.nativa("PARTES", L.k_armar, os.fsencode(mia), os.fsencode(partes), d(np.array(receta, np.float64)), d(pv), 0, HILOS)
+                os.remove(mia)
+                ok = ok and self.nativa("GRABACIÓN", L.k_mezclar, os.fsencode(partes), os.fsencode(path), d(np.array([1., 1., 0., 1.])))
+                if not ok:
+                    for x in (partes, path):
+                        if os.path.exists(x):
+                            os.remove(x)
         except Exception:
             ok = False
             traceback.print_exc()
-        if not ok and os.path.exists(tmp):
-            os.remove(tmp)
+        self.tell(ev="saved", path=path, ok=ok)
+
+    def remezcla(self, m):
+        """La misma grabación con otros volúmenes, desde las partes que quedaron guardadas. Sin «path», solo las deja listas."""
+        ok, v = False, m.get("vol")
+        try:
+            partes = m["partes"]
+            ok = os.path.exists(partes)
+            crudo = os.path.join(os.path.dirname(partes), "crudo.tmp")
+            if not ok and os.path.exists(crudo):             # grabada con una versión anterior
+                with open(os.path.join(os.path.dirname(partes), "receta.json")) as h:
+                    g = json.load(h)
+                ok = self.nativa("PARTES", L.k_armar, os.fsencode(crudo), os.fsencode(partes + ".x"), d(np.array(g, np.float64)), d(np.array(self.v_p(), np.float64)), 1, HILOS)
+                if ok:
+                    os.replace(partes + ".x", partes)
+                    os.remove(crudo)
+            if ok and m.get("path"):
+                tmp = m["path"] + ".tmp"
+                ok = self.nativa("MEZCLA", L.k_mezclar, os.fsencode(partes), os.fsencode(tmp), d(np.array([v["musica"], v["instrumental"], v["cantante"], v["voz"]], np.float64)))
+                if ok:
+                    os.replace(tmp, m["path"])
+                elif os.path.exists(tmp):
+                    os.remove(tmp)
+        except Exception:
+            ok = False
+            traceback.print_exc()
         self.tell(ev="mezclada", ok=ok)
+
+    def vigilar(self):
+        """Cada celular tarda distinto en devolver el sonido y lo que informa Android no alcanza: se mide con la música que está
+        sonando. Sin esto el puntaje llega corrido y el anti-eco pierde tiempo buscando."""
+        n, C, u, hasta = 1 << 17, None, None, 0
+        R, X, h = np.zeros(n, np.float32), np.zeros(n, np.float32), np.hanning(n)
+        while True:
+            time.sleep(1)
+            try:
+                if not (self.e[1] and self.e[13]) or self.cal or self.p.get("aec", 0) <= 0 or os.environ.get("KARAOKE_DEMO"):
+                    C, u, hasta = None, None, time.time() + 3            # hace falta un tramo entero de música seguida
+                    continue
+                if time.time() < hasta or not L.k_tramo(f(R), f(X), n):
+                    continue
+                if (R * R).mean() < 1e-7 or (X * X).mean() < 1e-11:
+                    continue
+                C, q = self.demora(R * h, X * h, C)
+                if q is not None and u is not None and abs(q - u) < 40 and abs(q - self.e[9]) > 480 and 0 < q - self.e[14] < FS * .6:
+                    self.rt = float(q - self.e[14])
+                    L.k_retardos(self.offs, self.rt)
+                    self.tell(ev="rt", m=0, ms=self.rt / FS * 1000, ruta=self.ruta)
+                    print(f"RETARDO: {q / FS * 1000:.0f} ms medidos con la música", flush=True)
+                    C, u, hasta = None, None, time.time() + 6
+                    continue
+                u = q
+            except Exception:
+                traceback.print_exc()
+
+    def graba(self, d):
+        """Solo en pruebas: con el archivo «pide» en la carpeta, guarda lo que sale y lo que entra."""
+        n, fin, g = 1 << 17, 0, None
+        R, X, Z = (np.zeros(n, np.float32) for _ in range(3))
+        while True:
+            time.sleep(1)
+            if not os.path.exists(os.path.join(d, "pide")):
+                g, fin = g and g.close(), 0
+                continue
+            print(f"COLCHON {self.e[14]:.0f} faltantes {self.e[10]:.0f} cortes {self.e[7]:.0f} retardo {self.e[9]:.0f} rt {self.rt:.0f}", flush=True)
+            a = L.k_tramo(f(R), f(X), n)
+            if a:
+                k = max(0, fin - a) if fin else 0
+                g = g or open(os.path.join(d, "eco.f32"), "wb")
+                L.k_canal(f(Z), C.c_int64(a), n)
+                g.write(np.stack([R[k:] - Z[k:], Z[k:], X[k:]], 1).tobytes())
+                g.flush()
+                fin = a + n
 
     def telemetry(self):
         roto = 0
         while True:
-            time.sleep(.016)
+            time.sleep(.016 if self.e[1] or self.cal else .045)          # en los menús alcanza con 20 por segundo
             try:
                 n = L.k_estado(d(self.e), d(self.fr), len(self.fr))
                 e = self.e
@@ -250,7 +322,7 @@ class Motor(Engine):
                     self.readers[0].fill = float(e[14])
                     c["rec"] = [c["x"].astype(np.float64)]
                     threading.Thread(target=self.cierra_cal, args=(c,), daemon=True).start()
-                self.tell(ev="t", pos=float(e[0]), play=bool(e[1]), fr=[(0, *map(float, x)) for x in self.fr[:n]],
+                self.tell(ev="t", pos=float(e[0]), play=bool(e[1]), fr=[(0, *map(float, x[:5]), [round(float(y), 3) for y in x[6:]], None if x[5] > 900 else round(float(x[5]), 1)) for x in self.fr[:n]],
                           lv=[[float(x) for x in e[2:6]], [0, -120, 0, 0]], pk=float(e[6]), xr=int(e[7]), load=float(e[8]),
                           lat=[round(float(e[9]) / FS * 1000, 1), None], un=[int(e[10]), 0], **({"end": True} if e[11] else {}))
                 if e[12] and self.despierto and time.time() - roto > 1.5:      # Android cortó el audio (cambio de auriculares)
@@ -271,6 +343,9 @@ def main(pipe):
     e = Motor(pipe)
     e.tell(ev="ready", defaults=DEFAULTS)
     threading.Thread(target=e.telemetry, daemon=True).start()
+    threading.Thread(target=e.vigilar, daemon=True).start()
+    if os.environ.get("KARAOKE_REGISTRO"):
+        threading.Thread(target=e.graba, args=(os.environ["KARAOKE_REGISTRO"],), daemon=True).start()
     while True:
         try:
             e.cmd(pipe.recv())

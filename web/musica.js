@@ -40,7 +40,7 @@ const MUS = (() => {
   /* una sola decisión: cuándo tiene que sonar. Nunca mientras se canta, se calibra, se afina o se escucha una grabación */
   let cal = 0; const suena = new Set();
   document.addEventListener("play", e => { if (e.target.id !== "vid") suena.add(e.target) }, true); for (const x of ["pause", "ended", "emptied"]) document.addEventListener(x, e => suena.delete(e.target), true);
-  const quiere = () => { for (const a of suena) if (!a.isConnected || a.paused) suena.delete(a); if (cal && !$("#cal")) cal = 0; return S && S.musica > 0 && view === "home" && !document.hidden && !cal && performance.now() > calla && !suena.size && !$("#afinar").classList.contains("on") && !$("#intro") && $("#res").hidden ? S.musica * ($("#prep").hidden ? 1.8 : 1) : 0 };
+  const quiere = () => { for (const a of suena) if (!a.isConnected || a.paused) suena.delete(a); if (cal && !$("#cal") && performance.now() > calla) cal = 0; return S && S.musica > 0 && !$("#cal") && !(MOV && S.mode === "parlantes" && S.spkvoz) && view === "home" && !document.hidden && !cal && performance.now() > calla && !suena.size && !$("#afinar").classList.contains("on") && !$("#intro") && $("#res").hidden ? S.musica * ($("#prep").hidden ? 1.8 : 1) : 0 };
   const late = () => {
     const q = quiere(); if (!C && !q) return; if (!C && q) init(); if (C.state !== "running") { if (q && MUS.toco) C.resume().catch(() => { }); return }
     if (q !== nivel) { mus.gain.cancelScheduledValues(C.currentTime); mus.gain.setTargetAtTime(q, C.currentTime, q ? .5 : .16); nivel = q; if (!q) late.f = performance.now() }
@@ -69,7 +69,7 @@ const MUS = (() => {
     letra() { golpe(ya(), 520 + RND() * 160, .05) }
   };
   const bt = (k, x) => { if (!S || !(S.botones > 0) || cal || performance.now() < calla || view === "sing" && on) return; init(); if (C.state !== "running" && !MUS.toco) return; bot.gain.value = S.botones * 1.5; if ($("#afinar").classList.contains("on")) INS.hasta = Math.max(INS.hasta, performance.now() + 900); B_[k](x) };
-  return { init, bt, V, escribe, calla: ms => { calla = performance.now() + ms }, toco: false, tono: 0, get C() { return C }, get bot() { return bot }, get nivel() { return nivel }, estado: () => ({ ctx: C && C.state, nivel, cola: cola.length, paso }), silencio(ms) { calla = performance.now() + ms; late() }, calibra() { cal = 1; late() }, INTRO: v => { init(); bot.gain.value = v * 1.8 },
+  return { init, bt, V, escribe, calla: ms => { calla = performance.now() + ms }, toco: false, tono: 0, get C() { return C }, get bot() { return bot }, get nivel() { return nivel }, estado: () => ({ ctx: C && C.state, nivel, cola: cola.length, paso }), silencio(ms) { calla = performance.now() + ms; late() }, calibra() { cal = 1; calla = performance.now() + 1500; late() }, INTRO: v => { init(); bot.gain.value = v * 1.8 },
     /* deja calculadas las cuerdas de a una, sin trabar la pantalla */
     async prepara(l) { init(); for (const [k, m] of l) { buf(k, m); await new Promise(r => setTimeout(r, 0)) } } };
 })();

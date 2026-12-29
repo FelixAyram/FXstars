@@ -9,11 +9,13 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 from app import analysis, dsp  # noqa: E402
+from app.huella import Armonicos, timbre  # noqa: E402
 
 K = C.CDLL(os.path.abspath(sys.argv[1]))
 D = C.POINTER(C.c_double)
 p = lambda a: a.ctypes.data_as(D)
 K.kt_voz.restype = C.c_void_p
+K.kt_pistas.argtypes = [C.c_void_p, D]
 K.kt_correr.argtypes = [C.c_void_p, D, D, D, C.c_double, D, D]
 mal = []
 
@@ -39,7 +41,7 @@ eco = np.convolve(mus.sum(0), ir)[:n * B]
 ruido = rng.standard_normal(n * B) * 1e-3
 
 CASOS = {
-    "natural": {}, "parlantes": dict(aec=1, antifb=1), "autotune": dict(tune=1, tune_speed=1), "escala": dict(tune=1, tune_mode=1, tune_key=2, tune_scale=1),
+    "natural": {}, "parlantes": dict(aec=1, antifb=1, monitor=0), "parlantes y escucharse": dict(aec=1, antifb=1), "autotune": dict(tune=1, tune_speed=1), "escala": dict(tune=1, tune_mode=1, tune_key=2, tune_scale=1),
     "coro": dict(harm=4, harm_mix=.4, double=.4), "robot": dict(robot=1), "radio y saturación": dict(radio=1, drive=.3), "tonos": dict(eq_low=4, eq_high=-3, shift=5)}
 for nombre, caso in CASOS.items():
     x = voz + ruido + (eco if caso.get("aec") else 0)
@@ -48,7 +50,7 @@ for nombre, caso in CASOS.items():
     h = K.kt_voz()
     a, b, na, nb = [], [], [], []
     st = np.zeros(24)
-    y = np.zeros(B)
+    y, pis, arm, da, dt, de = np.zeros(B), np.zeros(15), Armonicos(3072, FS), [], [], []
     for i in range(n):
         q = slice(i * B, i * B + B)
         r = np.ascontiguousarray(mus[:, q])
@@ -59,6 +61,14 @@ for nombre, caso in CASOS.items():
         a.append(v.dry.copy())
         b.append(y.copy())
         na.append(v.st[4])
+        if f1 and abs(v.st[4] - st[4]) < .1:                 # las pistas que separan a la persona del parlante
+            K.kt_pistas(h, p(pis))
+            m = arm.mide(v.hx, v.he, v.st[4]) if caso.get("aec") else None
+            assert (m is None) == (pis[0] > 900)
+            dt.append(np.abs(timbre(v.yh[:dsp.NYIN]) - pis[1:14]).max())
+            if m is not None and i > 200:
+                da.append(abs(m - pis[0]))
+                de.append(abs(10 * math.log10((v.st[19] + 1e-9) / (pis[14] + 1e-9))))
         nb.append(st[4])
     a, b, na, nb = np.concatenate(a), np.concatenate(b), np.array(na), np.array(nb)
     dif = np.abs(na - nb)
@@ -66,6 +76,10 @@ for nombre, caso in CASOS.items():
     ra, rb = (np.sqrt((z.reshape(n, -1) ** 2).mean(1)) for z in (a, b))
     ver(f"{nombre}: diferencia de volumen (dB)", abs(20 * math.log10(np.sqrt((rb ** 2).mean()) / np.sqrt((ra ** 2).mean()))), .3)
     ver(f"{nombre}: parecido del sonido", np.corrcoef(a, b)[0, 1], .98 if nombre != "coro" else .95, False)
+    ver(f"{nombre}: timbre (mitad de las veces)", np.median(dt), .1)
+    if da:
+        ver(f"{nombre}: armónicos sobre el eco (dB)", np.median(da), .5)
+        ver(f"{nombre}: eco estimado (dB)", np.median(de), .5)
     if nombre == "parlantes":
         lim = lambda z: 10 * math.log10((z ** 2).mean())
         print(f"      eco que entra {lim(eco):.1f} dB")
@@ -80,6 +94,17 @@ cam = np.zeros(300, np.int64)
 K.k_viterbi.argtypes = [D, C.c_int, C.c_int, C.c_double, C.POINTER(C.c_int64)]
 K.k_viterbi(p(s1), 300, analysis.NP, 1.6, cam.ctypes.data_as(C.POINTER(C.c_int64)))
 ver("camino de la melodía: pasos distintos", (cam != analysis._viterbi(s1, 1.6)).sum(), 0)
+
+# la calibración repite lo cantado por la misma cadena
+v = dsp.VoiceState()
+v.set(dict(aec=0, agc=0, monitor=0, denoise=.5))
+x, o = np.ascontiguousarray(voz + ruido), np.zeros((n, 4))
+K.k_repetir.argtypes = [D, D, C.c_int64, D]
+K.k_repetir(p(v.p), p(x), n, p(o))
+r = np.array([(bool(v.run(x[i * B:i * B + B].copy(), np.zeros((2, B)))), v.st[1], v.st[4], v.st[5]) for i in range(n)], float)
+q = r[:, 0] > 0
+ver("calibración: bloques medidos distintos", (q != (o[:, 0] > 0)).sum(), 0)
+ver("calibración: notas distintas (%)", (np.abs(r[q, 2] - o[q, 2]) > .1).mean() * 100, 1.5)
 
 F = C.POINTER(C.c_float)
 fp = lambda z: z.ctypes.data_as(F)

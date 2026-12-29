@@ -1,6 +1,7 @@
 // Motor de audio del celular: el mismo recorrido que app/engine.py, sin pasar por Python mientras suena.
 #include "voz.hpp"
 #include "medios.hpp"
+#include "limpia.hpp"
 #include <atomic>
 #include <chrono>
 #include <memory>
@@ -16,7 +17,7 @@
 #define API extern "C" __attribute__((visibility("default")))
 #endif
 
-constexpr int RSZ = 1 << 16, DRY = 864;
+constexpr int RSZ = 1 << 18, DRY = 253;                  // DRY: lo que demora la voz en pasar por la cadena, medido con una toma de prueba
 using reloj = std::chrono::steady_clock;
 
 template <class T, int N> struct Cola {                      // un productor, un consumidor, sin trabas
@@ -27,8 +28,10 @@ template <class T, int N> struct Cola {                      // un productor, un
     int hay() const { return (int)(w.load() - r.load()); }
 };
 struct Cancion { const float *o, *i; int64_t n; };
-struct Trama { double d[5]; };
-struct Bloque { int16_t m[B][2], o[B][2], v[B]; float lat; }; // pista y tema entero, a la mitad: la suma puede pasar de 1
+struct Trama { double d[19]; };                               // instante, nota, claridad, nivel, eco, armónicos y 13 de timbre
+struct BloqueViejo { int16_t m[B][2], o[B][2], v[B]; float lat; };       // hasta la 1.5.1: la voz ya venía limpiada en vivo
+// pista y tema entero, a la mitad (la suma puede pasar de 1); el micrófono como entró, lo que salió por el parlante y la nota del disco
+struct Bloque { int16_t m[B][2], o[B][2], x[B], r[B][2]; float lat, nota; };
 struct Prueba { const double *sig; int64_t n; float *rec; std::atomic<int64_t> pos{0}; };
 
 struct Motor {
@@ -46,14 +49,16 @@ struct Motor {
     std::atomic<bool> play{false}, fin{false}, roto{false}, demo{false};
     double fade = 0;
     // entrada
-    std::vector<float> ring = std::vector<float>(RSZ), hist[2] = {std::vector<float>(RSZ), std::vector<float>(RSZ)};
+    std::vector<float> ring = std::vector<float>(RSZ), hist[2] = {std::vector<float>(RSZ), std::vector<float>(RSZ)}, capt = std::vector<float>(RSZ);
     std::atomic<int64_t> iw{0};
     std::atomic<bool> con_mic{false}, rearma{false};
     std::atomic<int64_t> oidos{0}, quieto{0};                // cuadros que llegaron y cuántos hace que el micrófono no se mueve
     std::atomic<float> pico{0};
     float ant = 0;
-    int64_t hw = 0;
+    std::atomic<int64_t> hw{0};
     double rr = -1, fill = 0, inlat = .01, outlat = .04, back = 0, carga = 0, pk = 0, howl = 1, fph = 0, fuera = 0;
+    double bajo = 1e9, ritmo = 1;
+    int nbajo = 0;
     int margen = 384, under = 0, xr = 0, hot = 0, dtail = 0;
     float resto[B][2];
     int nresto = 0;
@@ -98,16 +103,30 @@ struct Motor {
             rr = w - tg;
             fill = tg;
         }
+        // el retardo cambia solo de a saltos enteros, y el anti-eco salta junto: así lo que aprendió sigue valiendo
+        auto corre = [&](double d) {
+            d = nearbyint(d);
+            rr += d; fill -= d;
+            if (back > 0) back = std::max(1.0, back - d);
+            bajo = 1e9; nbajo = 0;
+        };
         double f = w - rr;
-        if (f < B + 4 || f > tg + 3000) {
-            bool poco = f < B + 4;
-            if (poco && ++under > 1 && margen < 4800) { margen += 192; tg += 192; }
-            rr = std::max(4.0, w - tg - (poco ? B : 0));
-            fill = w - rr;
+        if (f < B + 4) {
+            if (++under > 1 && margen < 4800) { margen += 192; tg += 192; }
+            corre(std::max(4.0, w - tg - B) - rr);
             if (w - rr < B + 4) return;
-        }
+        } else if (f > tg + 9000) corre(f - tg);
+        f = w - rr;
         fill += .01 * (f - fill);
-        double rate = 1 + std::max(-.004, std::min(.004, (fill - tg) * 4e-6));
+        bajo = std::min(bajo, f);
+        const bool aire = v.p[P_FB] > 0;                     // por el parlante no se estira nunca: desarma el anti-eco
+        if (++nbajo >= 3 * FS / B) {                         // lo que sobró de colchón en 3 segundos
+            const double s = bajo - B - 4 - margen;
+            if (s > (aire ? 1200 : 480)) corre(s);
+            bajo = 1e9; nbajo = 0;
+            ritmo = aire || fabs(s) < 60 ? 1 : 1 + std::max(-.0005, std::min(.0005, s * 4e-6));
+        }
+        const double rate = aire ? 1 : ritmo;
         for (int i = 0; i < B; i++) { x[i] = (float)cubica(ring.data(), RSZ - 1, rr); rr += rate; }
     }
 
@@ -116,12 +135,12 @@ struct Motor {
         const auto *tt = targ.load();
         int k = (int)(t * 100);
         if (tt && k >= 0 && k < (int)tt->size() && play) tg = (*tt)[k];
-        memset(x, 0, sizeof(float) * B);
-        if (tg <= 0) return;
+        if (const Prueba *q = cal.load()) if (q->pos > 8.5 * FS && fmod(q->pos / (double)FS, 1.5) < 1.2) tg = 57 + (int)(q->pos / (1.5 * FS)) % 5 * 2;
+        if (tg <= 0) return;                                 // se suma a lo que entra de verdad: así también se prueba el anti-eco
         double m = tg + .25 * sin(2 * PI * 5.5 * t) + (sin(t * .5) > .75 ? 2.6 : 0), f = 440 * pow(2, (m - 69) / 12);
         for (int i = 0; i < B; i++) {
             fph += 2 * PI * f / FS;
-            x[i] = (float)(.1 * sin(fph) + .12 * sin(2 * fph) + .07 * sin(3 * fph) + .03 * sin(4 * fph));
+            x[i] += (float)(.1 * sin(fph) + .12 * sin(2 * fph) + .07 * sin(3 * fph) + .03 * sin(4 * fph));
         }
         fph = fmod(fph, 2 * PI);
     }
@@ -167,9 +186,12 @@ struct Motor {
         const Prueba *pc = cal.load();
         leer(x);
         if (demo) falso(x, p0);
+        const bool mudo = v.p[P_MUTE] > 0, solo = v.p[P_MON] > 0;
+        if (an) for (int i = 0; i < B; i++) b.x[i] = mudo ? 0 : i16(x[i]);
+        for (int i = 0; i < B; i++) capt[(hw + i) & (RSZ - 1)] = x[i];
         if (pc) { int64_t q = pc->pos; for (int i = 0; i < B && q + i < pc->n; i++) pc->rec[q + i] = x[i]; }
         double la = lat(), ba = v.p[P_AEC] > 0 ? std::max(0.0, la - 700) : 0;
-        if (fabs(ba - back) > 300) back = ba;
+        if (ba <= 0 || back <= 0 || la - back < 250 || la - back > 2500) back = ba;       // si el eco sigue entrando en el filtro, no se toca
         float rl[B], rrr[B];
         int64_t k = hw - (int64_t)back - B;
         for (int i = 0; i < B; i++) { rl[i] = hist[0][(k + i) & (RSZ - 1)]; rrr[i] = hist[1][(k + i) & (RSZ - 1)]; }
@@ -179,14 +201,15 @@ struct Motor {
         int ti = (int)((sp + .029 * FS) / 480);
         if (tt && ti >= 0 && ti < (int)tt->size()) tgt = (*tt)[ti];
         if (con_mic || demo) {
-            if (v.correr(x, ref, tgt, dry)) tramas.pone({{sp / FS, v.st[4], v.st[5], v.st[1], 10 * log10(v.st[19] + 1e-12)}});
+            if (v.correr(x, ref, tgt, dry)) {
+                Trama t{{sp / FS, v.st[4], v.st[5], v.st[1], 10 * log10(v.eco() + 1e-12), v.verde ? NADA : v.arm}};
+                memcpy(t.d + 6, v.tim, sizeof v.tim);
+                tramas.pone(t);
+            }
         } else memset(dry, 0, sizeof dry);
-        const bool mudo = v.p[P_MUTE] > 0;
-        if (an) {
-            for (int i = 0; i < B; i++) b.v[i] = mudo ? 0 : i16(dry[i]);
-            b.lat = (float)la;
-            cola->pone(b);
-        }
+        b.lat = (float)la; b.nota = (float)tgt;
+        const float mg = (float)master.load();
+        if (solo) for (int i = 0; i < B; i++) { b.r[i][0] = i16(L[i] * mg); b.r[i][1] = i16(R[i] * mg); }      // si te escuchás por el parlante, solo la música: si no, se borraría tu voz
         float env[B] = {0}, ed[B] = {0};
         bool hayeco = false;
         if (!mudo && v.p[P_MON] > 0) {
@@ -211,6 +234,10 @@ struct Motor {
             if (a >= q->n) cal = nullptr;
         }
         pk = std::max(pk * .9, lim.correr(L, R));
+        if (an) {
+            if (!solo) for (int i = 0; i < B; i++) { b.r[i][0] = i16(L[i]); b.r[i][1] = i16(R[i]); }
+            cola->pone(b);
+        }
         for (int i = 0; i < B; i++) { hist[0][(hw + i) & (RSZ - 1)] = L[i]; hist[1][(hw + i) & (RSZ - 1)] = R[i]; }
         hw += B;
     }
@@ -399,28 +426,72 @@ API int k_grabar(const char *ruta) {
     return m.frec != nullptr;
 }
 
-// Mezcla final: la voz se adelanta su retardo y se iguala con la música (mix_rec de engine.py)
-API int k_mezclar(const char *crudo, const char *dst, const double *g, char *msg) {
+// Al terminar de cantar: separa las partes en un archivo (pista, tema entero y tu voz con efectos, estéreo de 16 bits), para
+// mezclarlas o escucharlas con cualquier volumen. La voz se limpia de nuevo con calma, se adelanta su retardo y se iguala con la música.
+constexpr double CALLA = .004;                              // -24 dB: por debajo de esto, contra la música del parlante, no hay nadie cantando
+constexpr float VZ = .25f;                                   // la voz se guarda a un cuarto: igualada puede pasar de 1
+API int k_armar(const char *crudo, const char *partes, const double *g, const double *pv, int viejo, int hilos, char *msg) {
     msg[0] = 0;
-    FILE *f = fopen(crudo, "rb");
-    if (!f) return 0;
+    auto mal = [&](const char *t) { snprintf(msg, 200, "%s", t); return 0; };
+    std::unique_ptr<FILE, int (*)(FILE *)> f(fopen(crudo, "rb"), fclose);
+    if (!f) return mal("no está la toma");
     auto b = std::make_unique<Bloque>();
-    std::vector<int16_t> V;
+    auto bv = std::make_unique<BloqueViejo>();
+    auto lee = [&] {
+        if (!viejo) return fread(b.get(), sizeof *b, 1, f.get()) == 1;
+        if (fread(bv.get(), sizeof *bv, 1, f.get()) != 1) return false;
+        memcpy(b->m, bv->m, sizeof b->m); memcpy(b->o, bv->o, sizeof b->o);
+        return true;
+    };
+    std::vector<int16_t> X;
     std::vector<double> rm;
-    std::vector<float> la;
-    while (fread(b.get(), sizeof *b, 1, f) == 1) {
-        V.insert(V.end(), b->v, b->v + B);
+    std::vector<float> la, nota, V;
+    while (lee()) {
+        if (viejo) for (int16_t q : bv->v) V.push_back(q / 32767.f);
+        else { for (int i = 0; i < B; i++) { X.push_back(b->x[i]); X.push_back(b->r[i][0]); X.push_back(b->r[i][1]); } nota.push_back(b->nota); }
         double s = 0;
         for (auto &q : b->m) for (int16_t z : q) s += (double)z * z;
         rm.push_back(s / (2 * B) * 4 / 32767. / 32767.);
-        la.push_back(b->lat);
+        la.push_back(viejo ? bv->lat : b->lat);
     }
-    size_t n = rm.size();
-    if (!n) { fclose(f); return 0; }
+    const size_t n = rm.size();
+    if (!n) return mal("la toma está vacía");
     std::nth_element(la.begin(), la.begin() + n / 2, la.end());
-    size_t k = (size_t)std::max(0.0, (double)la[n / 2] + DRY);
-    auto voz = [&](size_t i) { return i + k < V.size() ? V[i + k] / 32767. : 0.0; };
-    std::vector<double> rv(n);
+    const double lat = la[n / 2];
+    if (!viejo) {
+        limpia::Toma t;
+        t.n = (int64_t)n * B;
+        auto canal = [&X, nt = t.n](int c) { return [&X, nt, c](int64_t a, int m, double *o) {
+            for (int64_t i = std::max<int64_t>(0, -a), z = std::min<int64_t>(m, nt - a); i < z; i++) o[i] = X[(size_t)(a + i) * 3 + c] / 32767.; }; };
+        t.mic = canal(0); t.ref[0] = canal(1); t.ref[1] = canal(2);
+        V = limpia::voz(t, (int64_t)lat, hilos);
+        limpia::repasa(V, t, 1, hilos);
+        {                                                    // lo que queda muy por debajo de la música no es voz: que la ganancia automática no lo levante
+            std::vector<int> hay(n + 1);
+            for (size_t j = 0; j < n; j++) {
+                double sv = 0, se = 0;
+                for (size_t i = j * B; i < (j + 1) * B; i++) { double e = X[i * 3] / 32767. - V[i]; sv += (double)V[i] * V[i]; se += e * e; }
+                hay[j + 1] = hay[j] + (sv > se * CALLA + B * 1e-5);
+            }
+            double g0 = 0;
+            for (size_t j = 0; j < n; j++) {                 // abre unos 0,2 s antes y cierra 0,2 s después
+                const double q = hay[std::min(n, j + 38)] - hay[j < 37 ? 0 : j - 37] > 3, g1 = g0 + (q - g0) * .12;
+                for (int i = 0; i < B; i++) V[j * B + i] *= (float)(g0 + (g1 - g0) * i / B);
+                g0 = g1;
+            }
+        }
+        X = {};
+        auto h = std::make_unique<Voz>();                    // y ahora la cadena de siempre: ganancia, puerta, tonos, compresor, afinación
+        memcpy(h->p, pv, sizeof h->p);
+        h->p[P_AEC] = h->p[P_SUPP] = h->p[P_MUTE] = 0;
+        h->p[P_DEN] = std::max(.02, h->p[P_DEN]);            // que pase siempre por el mismo camino: el retardo no cambia
+        h->coefs();
+        const float nada[B] = {0}, *ref[2] = {nada, nada};
+        for (size_t j = 0; j < n; j++) { float x[B], y[B]; memcpy(x, &V[j * B], sizeof x); h->correr(x, ref, nota[j], y); memcpy(&V[j * B], y, sizeof y); }
+    }
+    const size_t k = (size_t)std::max(0.0, lat + DRY);
+    auto voz = [&](size_t i) { return i + k < V.size() ? (double)V[i + k] : 0.0; };
+    std::vector<double> rv(n), ab(n);
     double mx = 0;
     for (size_t j = 0; j < n; j++) {
         double s = 0;
@@ -428,42 +499,70 @@ API int k_mezclar(const char *crudo, const char *dst, const double *g, char *msg
         rv[j] = s / B;
         mx = std::max(mx, sqrt(rv[j]));
     }
-    double c = std::max(pow(10, -46 / 20.), mx * .06), sm = 0, sv = 0;
+    const double c = std::max(pow(10, -46 / 20.), mx * .06);
+    double sm = 0, sv = 0;
     int on = 0;
-    for (size_t j = 0; j < n; j++) if (sqrt(rv[j]) > c) { on++; sm += rm[j]; sv += rv[j]; }
-    double gv = on ? std::min(6.0, std::max(.2, 1.15 * std::max(sqrt(sm / on), .03) / sqrt(sv / on))) : 0;
-    const double mus = g[7] * 2 / 32767., ins = g[8], can = g[9];      // volúmenes: música, instrumental, cantante y voz
-    gv *= g[10];
+    std::vector<int> cuenta(n + 1);
+    for (size_t j = 0; j < n; j++) { bool q = sqrt(rv[j]) > c; cuenta[j + 1] = cuenta[j] + q; if (q) { on++; sm += rm[j]; sv += rv[j]; } }
+    const double gv = on ? std::min(6.0, std::max(.2, 1.15 * std::max(sqrt(sm / on), .03) / sqrt(sv / on))) : 0;
+    auto cerca = [&](long j, int r) { return cuenta[std::min((long)n, std::max(0L, j + r + 1))] - cuenta[std::min((long)n, std::max(0L, j - r))]; };
+    std::vector<double> ac(n + 1);                           // entre frase y frase baja sola: ahí no hay voz
+    for (size_t j = 0; j < n; j++) ac[j + 1] = ac[j] + (cerca((long)j, 37) > 0);
+    for (size_t j = 0; j < n; j++) { size_t p = j < 18 ? 0 : j - 18, q = std::min(n, j + 19); ab[j] = .1 + .9 * (ac[q] - ac[p]) / (q - p); }
     const double pan = g[4], prev = g[5], pdel = g[6], gl = gv * std::min(1.0, 1 - pan), gr = gv * std::min(1.0, 1 + pan);
+    std::unique_ptr<FILE, int (*)(FILE *)> o(fopen(partes, "wb"), fclose);
+    if (!o) return mal("no se pudieron guardar las partes");
     auto rev = std::make_unique<Reverb>();
     Eco eco;
+    rewind(f.get());
+    bool ok = true;
+    for (size_t j = 0; ok && j < n && lee(); j++) {
+        float L[B], R[B], es[B], ed[B];
+        int16_t y[B][6];
+        const double a0 = j ? ab[j - 1] : ab[0];
+        for (int i = 0; i < B; i++) {
+            const double z = voz(j * B + i) * (a0 + (ab[j] - a0) * i / B);
+            L[i] = (float)(z * gl); R[i] = (float)(z * gr);
+            es[i] = (float)(z * gv * prev); ed[i] = (float)(z * gv * pdel);
+        }
+        rev->correr(es, g[0], g[1], L, R);
+        if (pdel > 0) eco.correr(ed, g[2], g[3], L, R);
+        for (int i = 0; i < B; i++) {
+            y[i][0] = b->m[i][0]; y[i][1] = b->m[i][1]; y[i][2] = b->o[i][0]; y[i][3] = b->o[i][1];
+            y[i][4] = Motor::i16(L[i] * VZ); y[i][5] = Motor::i16(R[i] * VZ);
+        }
+        ok = fwrite(y, sizeof y, 1, o.get()) == 1;
+    }
+    ok = fflush(o.get()) == 0 && ok;
+    return ok ? 1 : mal("no queda lugar en el celular");
+}
+
+// Mezcla las partes con esos volúmenes: música, instrumental, cantante y voz
+API int k_mezclar(const char *partes, const char *dst, const double *g, char *msg) {
+    msg[0] = 0;
+    std::unique_ptr<FILE, int (*)(FILE *)> f(fopen(partes, "rb"), fclose);
+    if (!f) return 0;
+    const float ins = (float)(g[0] * g[1] * 2 / 32767), can = (float)(g[0] * g[2] * 2 / 32767), vo = (float)(g[3] / VZ / 32767);
     Limitador lim;
-    rewind(f);
-    size_t j = 0;
+    int16_t y[B][6];
     float L[B], R[B];
     int q = B;
     std::string e = codificar(dst, [&](float *o, int m) {
         int h = 0;
         while (h < m) {
             if (q == B) {
-                if (fread(b.get(), sizeof *b, 1, f) != 1) break;
-                float es[B], ed[B];
+                if (fread(y, sizeof y, 1, f.get()) != 1) break;
                 for (int i = 0; i < B; i++) {
-                    double z = voz(j * B + i);
-                    L[i] = (float)((ins * b->m[i][0] + can * (b->o[i][0] - b->m[i][0])) * mus + z * gl);
-                    R[i] = (float)((ins * b->m[i][1] + can * (b->o[i][1] - b->m[i][1])) * mus + z * gr);
-                    es[i] = (float)(z * gv * prev); ed[i] = (float)(z * gv * pdel);
+                    L[i] = ins * y[i][0] + can * (y[i][2] - y[i][0]) + vo * y[i][4];
+                    R[i] = ins * y[i][1] + can * (y[i][3] - y[i][1]) + vo * y[i][5];
                 }
-                rev->correr(es, g[0], g[1], L, R);
-                if (pdel > 0) eco.correr(ed, g[2], g[3], L, R);
                 lim.correr(L, R);
-                j++; q = 0;
+                q = 0;
             }
             for (; q < B && h < m; q++, h++) { o[h * 2] = L[q]; o[h * 2 + 1] = R[q]; }
         }
         return h;
     });
-    fclose(f);
     snprintf(msg, 200, "%s", e.c_str());
     return e.empty();
 }
@@ -477,6 +576,22 @@ API void k_prueba(const double *sig, int64_t n, float *rec) {
     prueba.sig = sig; prueba.n = n; prueba.rec = rec; prueba.pos = 0;
     m.cal = &prueba;
 }
+// Lo último que salió por el parlante y lo que entró por el micrófono, para medir cuánto tarda en volver
+API int k_tramo(float *sale, float *entra, int n) {
+    auto &m = M();
+    const int64_t a = m.hw - B - n;
+    if (a <= 0 || n > RSZ - 48000) return 0;
+    for (int i = 0; i < n; i++) {
+        const int64_t q = (a + i) & (RSZ - 1);
+        sale[i] = m.hist[0][q] + m.hist[1][q]; entra[i] = m.capt[q];
+    }
+    return (int)std::min<int64_t>(a, INT32_MAX);
+}
+API int k_canal(float *der, int64_t a, int n) {              // solo en pruebas: el canal derecho del mismo tramo
+    auto &m = M();
+    for (int i = 0; i < n; i++) der[i] = m.hist[1][(a + i) & (RSZ - 1)];
+    return n;
+}
 API int k_probando() { return M().cal.load() != nullptr; }
 
 // 0 posición, 1 suena, 2..5 niveles, 6 pico, 7 cortes, 8 carga, 9 retardo (muestras), 10 faltantes, 11 fin, 12 roto, 13 micrófono, 14 colchón
@@ -488,7 +603,7 @@ API int k_estado(double *o, double *fr, int max) {
     o[11] = m.fin.exchange(false); o[12] = m.roto; o[13] = m.con_mic; o[14] = m.fill;
     int n = 0;
     Trama t;
-    while (n < max && m.tramas.saca(t)) memcpy(fr + 5 * n++, t.d, sizeof t.d);
+    while (n < max && m.tramas.saca(t)) memcpy(fr + 19 * n++, t.d, sizeof t.d);
     return n;
 }
 
@@ -546,7 +661,25 @@ API void k_viterbi(const double *S, int nf, int n, double jump, int64_t *path) {
     for (int f = nf - 1; f > 0; f--) path[f - 1] = back[(size_t)f * n + path[f]];
 }
 
+// Repite una grabación por la cadena del juego, para calibrar. o: por bloque, si midió y los valores 1, 4 y 5 del estado
+API void k_repetir(const double *p, const double *x, int64_t n, double *o) {
+    auto h = std::make_unique<Voz>();
+    Voz &v = *h;
+    memcpy(v.p, p, sizeof v.p);
+    v.coefs();
+    float a[B], b[B] = {0}, d[B];
+    const float *q[2] = {b, b};
+    for (int64_t k = 0; k < n; k++, o += 4) {
+        for (int i = 0; i < B; i++) a[i] = (float)x[k * B + i];
+        o[0] = v.correr(a, q, -1, d);
+        o[1] = v.st[1]; o[2] = v.st[4]; o[3] = v.st[5];
+    }
+}
+
 API void *kt_voz() { return new Voz; }                        // solo para comparar con la versión de Windows
+API void kt_pistas(void *h, double *o) { Voz &v = *(Voz *)h; o[0] = v.arm; memcpy(o + 1, v.tim, sizeof v.tim); o[14] = v.st[19]; }
+API double kt_eco(void *h) { return ((Voz *)h)->eco(); }
+API int kt_verde(void *h) { return ((Voz *)h)->verde; }
 API int kt_correr(void *h, const double *p, const double *x, const double *r, double tg, double *y, double *st) {
     Voz &v = *(Voz *)h;
     memcpy(v.p, p, sizeof v.p);

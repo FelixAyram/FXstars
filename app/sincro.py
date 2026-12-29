@@ -35,30 +35,6 @@ def senales(mel):
     return f[:n * PASO].reshape(n, PASO).max(1), v[:n * PASO].reshape(n, PASO).mean(1)
 
 
-def _silabas_np(D, B, gan, cv, dur, ispal, d0, w_gap, w_voz, w_pal):
-    """Lo mismo que _silabas, para donde no hay compilador (Android)."""
-    N, T = D.shape[0], D.shape[1] - 1
-    t, tau = np.arange(T + 1), np.arange(1, len(dur) + 1)
-    for i in range(1, N):
-        best = np.full(T + 1, -1e9)
-        arg = np.zeros(T + 1, np.int32)
-        for j, q in enumerate(tau):
-            if q > T:
-                break
-            s = t[:T + 1 - q]                       # comienzo de la sílaba anterior
-            voz = (cv[s + q] - cv[s]) / q
-            p = dur[j]
-            if ispal[i] and q * H > 2 * d0:         # entre palabras puede haber una pausa
-                p = np.maximum(p, -w_gap - 1.2 * np.maximum(0, voz - .35) * q * H)
-            c = D[i - 1][s] + p + w_voz * np.minimum(voz, 1) * (1 if q * H < 3 * d0 else .6)
-            u = best[q:]
-            m = c > u
-            u[m] = c[m]
-            arg[q:][m] = q
-        D[i] = best + gan * (1 + (w_pal if ispal[i] else 0))
-        B[i] = arg
-
-
 @njit(cache=True, nogil=True)
 def _silabas(D, B, gan, cv, dur, ispal, d0, w_gap, w_voz, w_pal):
     """Mejor comienzo de cada sílaba: D guarda el puntaje y B el largo de la anterior."""
@@ -113,7 +89,7 @@ def verso(silabas, ini, fin, O, V, prev=None, libre=.45, o=OPC):
     gan = o["w_on"] * on
     D[0] = -.5 * ((a0 + t) * H - ini) ** 2 / o["sig_ini"] ** 2 + 1.5 * gan + o["w_voz"] * (vo - .5)
     # costo de un tramo de largo tau que termina en t: voz al principio, y si es largo sin voz cuenta como respiro
-    (_silabas_np if MOVIL else _silabas)(D, B, gan, cv, dur, ispal, d0, o["w_gap"], o["w_voz"], o["w_pal"])
+    _silabas(D, B, gan, cv, dur, ispal, d0, o["w_gap"], o["w_voz"], o["w_pal"])
     # la última sílaba necesita lugar y voz
     q = max(1, int(d0 / H))
     fv = np.array([(cv[min(T + 1, x + q)] - cv[x]) / q for x in range(T + 1)])
@@ -587,6 +563,8 @@ def eses(a48):
     """Dónde arranca cada soplido agudo («s», «sh», «ch») de la voz, cada 10 ms. La guitarra, el piano y el bajo no soplan así,
     por eso sirve de prueba independiente de dónde empieza de verdad una palabra. a48: (n,2) a 48 kHz."""
     n = max(20, len(a48) // 480 - 2)
+    if MOVIL:
+        return _arranques(*nativo.eses(a48, n))
     w, fr = np.hanning(1024).astype(np.float32), np.fft.rfftfreq(1024, 1 / 48000)
     k = (fr > 4500) & (fr < 11000)
     E = np.zeros((2, n))
@@ -597,7 +575,11 @@ def eses(a48):
             v = np.lib.stride_tricks.sliding_window_view(y, 1024)[::480][:b - a]
             E[q, a:b] = (np.abs(np.fft.rfft(v * w, axis=1)[:, k]) ** 2).sum(1)
     c = np.log(np.maximum(E[0] - E[1], .03 * E[0]) + 1e-7 * E[0].max() + 1e-12)          # la voz va al centro de la mezcla
-    m = np.array([np.median(c[max(0, i - 60):i + 61]) for i in range(0, n, 10)])
+    return _arranques(c, np.array([np.median(c[max(0, i - 60):i + 61]) for i in range(0, n, 10)]))
+
+
+def _arranques(c, m):
+    n = len(c)
     c = np.clip(c - np.interp(np.arange(n), np.arange(len(m)) * 10, m), 0, 4)
     t, i = np.concatenate([[0], np.cumsum(c)]), np.arange(n)
     f = lambda a, b: (t[np.clip(i + b, 0, n)] - t[np.clip(i + a, 0, n)]) / 9
@@ -778,3 +760,10 @@ def lista(mel):
     ubica(L, mel, False)
     elastica(L, mel)
     pares(_palabras(L), _palabras(L))
+
+
+if MOVIL:
+    from . import nativo
+    _alinea = nativo.alinea  # noqa: F811
+    _silabas = lambda D, B, gan, cv, dur, ispal, *o: nativo.silabas(D, B, gan, cv, dur, ispal, H, *o)  # noqa: E731, F811
+    _estira = lambda g, sung, nl, on, cv, *o: nativo.estira(g, sung, nl, on, cv, H, *o)  # noqa: E731, F811

@@ -55,7 +55,7 @@ def iniciar(motor=""):
     from . import HERE, actualizar
     actualizar.usar()
     os.makedirs(os.path.join(HERE, "datos"), exist_ok=True)
-    if ANDROID:
+    if ANDROID and not os.environ.get("KARAOKE_REGISTRO"):          # en pruebas sale por el registro de Android
         sys.stdout = sys.stderr = open(os.path.join(HERE, "datos", "registro.txt"), "w", encoding="utf8", buffering=1)
     from .servidor import App
     a, loop, listo, mal = App(), asyncio.new_event_loop(), threading.Event(), []

@@ -80,6 +80,7 @@ class App:
         self.devices = None
         self.pos, self.play = 0.0, False
         self.events = {}
+        self.separa = asyncio.Lock()                # las partes de una grabación, de a un pedido por vez
         self.recpath = None
         self.port = 0
         self.key = 0
@@ -169,7 +170,7 @@ class App:
     def huellas(self, guarda=False):
         """Pone en la partida el timbre de quien canta y el del parlante, o guarda lo que se aprendió cantando."""
         s, g = self.st.s, self.game
-        if not g or MOVIL:
+        if not g:
             return
         for i in (0, 1):
             ps = [p for p in g.p if p.mic == i]
@@ -209,6 +210,8 @@ class App:
                             self.cast(dict(ev="settings", s=self.pub()))
                             self.cast(dict(ev="fuga", m=i))
                 out["fu"] = m.get("fu")
+            if os.environ.get("KARAOKE_REGISTRO"):        # solo en pruebas
+                out["fr"] = [[*f[:6], f[7]] for f in m["fr"] if len(f) > 7]
             g = self.game
             if g and m["play"]:
                 out["tr"] = [r for r in (g.frame(f) for f in m["fr"]) if r]
@@ -236,6 +239,8 @@ class App:
             self.devices = m
             if MOVIL:                            # el celular sabe si hay auriculares: el modo y el retardo van solos
                 s = self.st.s
+                if s.get("ruta") != m["ruta"]:       # escucharse por el aire se pide cada vez: puede chiflar
+                    s["ruta"], s["spkvoz"] = m["ruta"], False
                 s["mode"] = "parlantes" if m["ruta"] == "parlante" else "auriculares"
                 s["rt"] = [s.setdefault("rtr", {}).get(m["ruta"], 0), 0]
                 s["mics"][0]["on"], s["mics"][1]["on"] = True, False
@@ -266,6 +271,8 @@ class App:
             self.cast(m)
         elif ev == "rt":                         # el motor midió el retardo real con la música
             self.st.s["rt"][m["m"]] = round(m["ms"], 1)
+            if m.get("ruta"):
+                self.st.s.setdefault("rtr", {})[m["ruta"]] = round(m["ms"], 1)
             self.st.save()
         elif ev in ("calt", "dormido"):
             self.cast(m)
@@ -314,7 +321,7 @@ class App:
 
     def voice(self, i):
         s = self.st.s
-        if MOVIL and (self.devices or {}).get("ruta") == "bt":      # Bluetooth atrasa: escucharse con eco molesta
+        if MOVIL and (self.devices or {}).get("ruta") == "bt" and not s["spkvoz"]:      # Bluetooth atrasa: escucharse solo si lo pide
             return {**engine.DEFAULTS, **s["voice"][i], **HEAD, "monitor": 0}
         return {**engine.DEFAULTS, **s["voice"][i], **(HEAD if s["mode"] != "parlantes" else dict(aec=1, antifb=1) if s["spkvoz"] else SPEAKER)}
 
@@ -446,6 +453,8 @@ class App:
         song["dur"] = os.path.getsize(a48) / 8 / 48000
         self.step("audio", "Audio listo", True)
         self.step("voz", "Midiendo la melodía del cantante…")
+        t_vol = run(lambda: an.loudness_gain(np.memmap(a48, np.float32, "r").reshape(-1, 2)))      # mientras llega la letra
+        t_ese = run(lambda: sincro.eses(np.memmap(a48, np.float32, "r").reshape(-1, 2)))
 
         lyr, log = await t_lyr if t_lyr else ([], {})      # la letra guía la medición de la melodía
         self.paso("llegó la letra")
@@ -468,8 +477,7 @@ class App:
                 open(ins + ".ok", "w").close()
             except Exception:
                 traceback.print_exc()
-        gain = await run(lambda: an.loudness_gain(np.memmap(a48, np.float32, "r").reshape(-1, 2)))
-        song["eses"] = await run(lambda: sincro.eses(np.memmap(a48, np.float32, "r").reshape(-1, 2)))
+        gain, song["eses"] = await t_vol, await t_ese
         self.paso("volumen medido")
         mel = await run(measure)
         ktask = None
@@ -805,7 +813,7 @@ class App:
         if "competi" not in s:                       # se decide al empezar: no se puede cambiar a mitad del tema
             s["competi"] = bool(c["competi"] and c["modo"] == "cantar" and not s["nopitch"] and not str(s["id"]).startswith("ej_"))
         s["nivel"] = "normal" if s["competi"] else c["level"]
-        self.game = Game(lines, jug, s["nivel"], s["auto"], [self.voice(i)["gate_db"] for i in (0, 1)], c["bleed"], [max(-3, x) for x in c["margen"]] if c["mode"] == "parlantes" else (-9, -9))
+        self.game = Game(lines, jug, s["nivel"], s["auto"], [self.voice(i)["gate_db"] for i in (0, 1)], c["bleed"], [max(-3, x) for x in c["margen"]] if c["mode"] == "parlantes" else (-9, -9), adapta=MOVIL)
         self.huellas()
         self.silabas(s)
         s["rival"] = self.rival(s)
@@ -953,7 +961,7 @@ class App:
             if MOVIL:
                 os.makedirs(capas, exist_ok=True)
             self.eng("save", path=crudo, mus=mus, capas=capas)
-            r = await asyncio.wait_for(w, 90)
+            r = await asyncio.wait_for(w, 600 if MOVIL else 90)
             if r["ok"] and MOVIL:
                 with open(os.path.join(capas, "mezcla.json"), "w", encoding="utf8") as h:
                     json.dump(pista.VOL, h)
@@ -998,10 +1006,11 @@ class App:
                 raise RuntimeError("sin partes")
             vol = {k: max(0.0, min(2.0, float(vol.get(k, pista.VOL[k])))) for k in pista.VOL}
             if MOVIL:
-                w = self.wait("mezclada")
-                self.eng("mezcla", crudo=os.path.join(d, "crudo.tmp"), path=path, vol=vol)
-                if not (await asyncio.wait_for(w, 180))["ok"]:
-                    raise RuntimeError("no se pudo mezclar")
+                async with self.separa:
+                    w = self.wait("mezclada")
+                    self.eng("mezcla", partes=os.path.join(d, "partes.pcm"), path=path, vol=vol)
+                    if not (await asyncio.wait_for(w, 180))["ok"]:
+                        raise RuntimeError("no se pudo mezclar")
                 with open(os.path.join(d, "mezcla.json"), "w", encoding="utf8") as h:
                     json.dump(vol, h)
             else:
@@ -1519,6 +1528,27 @@ class App:
             raise web.HTTPNotFound()
         return web.FileResponse(x)
 
+    async def r_partes(self, r):
+        """Celular: un pedazo de las partes sin comprimir (pista, tema entero y voz), para oír los volúmenes mientras se mueven."""
+        f = r.query.get("f")
+        if not MOVIL or f not in os.listdir(REC) or r.query.get("k") != self.token:
+            raise web.HTTPNotFound()
+        p = os.path.join(self.capas_de(f), "partes.pcm")
+        if not os.path.exists(p):                            # de una versión anterior: se separan ahora
+            async with self.separa:
+                if not os.path.exists(p):
+                    w = self.wait("mezclada")
+                    self.eng("mezcla", partes=p)
+                    if not (await asyncio.wait_for(w, 180))["ok"]:
+                        raise web.HTTPNotFound()
+        a, n, t = max(0, int(r.query.get("a", 0))), min(96000, max(0, int(r.query.get("n", 0)))), os.path.getsize(p) // 12
+
+        def lee():
+            with open(p, "rb") as h:
+                h.seek(a * 12)
+                return h.read(n * 12)
+        return web.Response(body=await asyncio.to_thread(lee), content_type="application/octet-stream", headers={"X-Cuadros": str(t), "Cache-Control": "no-store"})
+
     async def r_img(self, r):
         """Portadas: Google rechaza muchas cuando las pide la ventana de golpe. Se bajan de a pocas y quedan en el disco."""
         u = r.query.get("u", "")
@@ -1698,7 +1728,7 @@ class App:
         self.http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20))
         a = web.Application(middlewares=[self.guard])
         a.add_routes([web.get("/", self.r_index), web.get("/ws", self.r_ws), web.get("/api/search", self.r_search),
-                      web.get("/api/resolve", self.r_resolve), web.get("/api/suggest", self.r_suggest), web.get("/api/tapa", self.r_tapa), web.get("/api/img", self.r_img), web.get("/api/capa", self.r_capa), web.get("/api/acordes", self.r_acordes), web.get("/api/mundo", self.r_mundo), web.get("/api/festejo", self.r_festejo), web.get("/api/rank", self.r_rank), web.get("/api/torre", self.r_torre),
+                      web.get("/api/resolve", self.r_resolve), web.get("/api/suggest", self.r_suggest), web.get("/api/tapa", self.r_tapa), web.get("/api/img", self.r_img), web.get("/api/capa", self.r_capa), web.get("/api/partes", self.r_partes), web.get("/api/acordes", self.r_acordes), web.get("/api/mundo", self.r_mundo), web.get("/api/festejo", self.r_festejo), web.get("/api/rank", self.r_rank), web.get("/api/torre", self.r_torre),
                       web.get("/api/recs", self.r_recs), web.get("/api/rec", self.r_recf),
                       web.get("/api/stats", self.r_stats), web.get("/api/temas", self.r_temas), web.get("/api/ejercicios", self.r_ejer), web.get("/api/ayuda", self.r_ayuda), web.get("/video/{id}", self.r_video), web.get("/cover/{id}", self.r_cover),
                       web.get("/grabacion", self.r_rec), web.static("/web", os.path.join(HERE, "web"))])

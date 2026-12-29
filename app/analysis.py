@@ -139,6 +139,11 @@ def melody(x16, words=None):
     pitch (midi), fuerza de voz y croma. No usa IA."""
     n = len(x16)
     nf = max(1, n // HOP)
+    if MOVIL:
+        mask = word_mask(words, nf) if words else None
+        if mask is not None and mask.sum() < 200:
+            mask = None
+        return _resumen(*_melodia(x16, mask, EB), mask)
     pad = np.zeros((N // 2, 2), np.float32)
     x = np.concatenate([pad, x16.astype(np.float32), pad, pad])
     win = np.hanning(N).astype(np.float32)
@@ -189,6 +194,12 @@ def melody(x16, words=None):
         vocal = np.zeros(nf, np.float32)
         BA = np.zeros((nf, len(EB) - 1), np.float32)
         list(ex.map(saliencia, tr))
+    return _resumen(S, vocal, BA, mask)
+
+
+def _resumen(S, vocal, BA, mask):
+    """De la fuerza de cada nota en cada instante a la melodía."""
+    nf = len(S)
     mid = M0 + np.arange(NP) * CENTS / 100
     prior = np.exp(-0.5 * (np.maximum(0, np.abs(mid - 61) - 8) / 9) ** 2)
     P = S * prior
@@ -242,6 +253,9 @@ def instrumental(path_in, path_out, fs=48000):
     x = np.memmap(path_in, np.float32, "r").reshape(-1, 2)
     n = len(x)
     out = np.memmap(path_out, np.float32, "r+" if os.path.exists(path_out) and os.path.getsize(path_out) == n * 8 else "w+", shape=(n, 2))
+    if MOVIL:
+        _instrumental(x, out)
+        return out.flush()
     NF, H = 4096, 1024
     win = np.sqrt(np.hanning(NF + 1)[:-1]).astype(np.float32)
     fr = np.arange(NF // 2 + 1) * fs / NF
@@ -380,4 +394,4 @@ def fine_offset(starts, mel, rng=.45):
 
 
 if MOVIL:
-    from .nativo import saliencia as _salience, viterbi as _viterbi  # noqa: F811
+    from .nativo import instrumental as _instrumental, melodia as _melodia, saliencia as _salience, viterbi as _viterbi  # noqa: F811

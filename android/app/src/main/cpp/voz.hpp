@@ -2,14 +2,16 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <cstdint>
 #include <cstring>
 #include <vector>
+#include "dsp/fft.h"
 
-constexpr int FS = 48000, B = 256, NFFT = 512, NB = NFFT / 2 + 1, PART = 36, RING = 8192, NYIN = 1100;
+constexpr int FS = 48000, B = 256, NFFT = 512, NB = NFFT / 2 + 1, PART = 36, RING = 8192, NYIN = 1100, NH = 3072;
 enum { P_GAIN, P_MON, P_PAN, P_MUTE, P_AEC, P_SUPP, P_DEN, P_GATE, P_HPF, P_EQL, P_EQM, P_EQH, P_CTHR, P_CRAT, P_MAKE, P_DEESS,
        P_TUNE, P_TSPD, P_TMODE, P_TKEY, P_TSCALE, P_SHIFT, P_ROBOT, P_DBL, P_HARM, P_HMIX, P_REV, P_DEL, P_DRIVE, P_RADIO, P_AGC, P_FB, NP_ };
-constexpr double PI = 3.14159265358979323846;
+constexpr double PI = 3.14159265358979323846, NADA = 999;
 
 struct Tablas {
     float cr[NFFT], ci[NFFT], win[NFFT];                 // giros de cada etapa, seguidos
@@ -106,13 +108,43 @@ inline void yin(const double *h, double thr, double *f, double *cl) {
 
 inline const int ESC[3][12] = {{1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1}, {1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 0}, {1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 0}};
 
+struct Huellas {                                             // tablas de app/huella.py
+    float w3[NH], w1[1024];
+    double banco[22][513], cs[13][22];
+    Huellas() {
+        for (int i = 0; i < NH; i++) w3[i] = (float)(.5 - .5 * cos(2 * PI * i / (NH - 1)));
+        for (int i = 0; i < 1024; i++) w1[i] = (float)(.5 - .5 * cos(2 * PI * i / 1023));
+        double e[24], a = log(1 + 120 / 700.), z = log(1 + 7000 / 700.);
+        for (int i = 0; i < 24; i++) e[i] = 700 * (exp(a + (z - a) * i / 23) - 1);
+        for (int b = 0; b < 22; b++) {
+            double s = 0;
+            for (int k = 0; k < 513; k++) {
+                double f = k * 16000. / 1024, v = f <= e[b] || f >= e[b + 2] ? 0 : f <= e[b + 1] ? (f - e[b]) / (e[b + 1] - e[b]) : (e[b + 2] - f) / (e[b + 2] - e[b + 1]);
+                s += banco[b][k] = v;
+            }
+            for (double &v : banco[b]) v /= s;
+        }
+        for (int c = 0; c < 13; c++) for (int b = 0; b < 22; b++) cs[c][b] = cos(PI * (c + 1) * (b + .5) / 22) * sqrt(2 / 22.);
+    }
+    template <int N> static void real(const float *t, std::complex<float> *o) {
+        thread_local signalsmith::fft::RealFFT<float> f(N);
+        f.fft(t, o);
+        o[N / 2] = o[0].imag(); o[0] = o[0].real();
+    }
+    void f3(const float *t, std::complex<float> *o) const { real<NH>(t, o); }
+    void f1(const float *t, std::complex<float> *o) const { real<1024>(t, o); }
+};
+
 struct Voz {
     double p[NP_] = {0, .8, 0, 0, 0, .7, .25, -48, 90, 0, 1, 2, -22, 3, 5, .3, 0, .5, 0, 0, 0, 0, 0, 0, 0, 0, .22, 0, 0, 0, .8, 0};
     double st[24];
-    float Xr[2][PART][NB], Xi[2][PART][NB], Wr[2][PART][NB], Wi[2][PART][NB], Pk[2][PART][NB];
+    float Xr[2][PART][NB], Xi[2][PART][NB], Wr[2][PART][NB], Wi[2][PART][NB], Vr[2][PART][NB], Vi[2][PART][NB], Pk[2][PART][NB];
     float ap[NB], prev[2][B], S[7][NB];
-    int aptr, ares;
-    double aEe, aEx;
+    int aptr;
+    double aEe, aEx, amej, ay2, aesp, axy, acta;             // error y entrada, lo mejor que canceló, lo que predice, espera, parecido, bloques
+    float hx[NH], he[NH], eh[NH / 2 + 1];                    // últimos 64 ms de voz y de eco
+    bool verde = false;                                      // el anti-eco todavía está aprendiendo cómo suena este parlante
+    double arm = NADA, tim[13] = {0};
     float yh[NYIN], dl[48];
     double tk[2][6];
     int tkn, tkmal;
@@ -142,11 +174,13 @@ struct Voz {
         memset(Xr, 0, sizeof Xr); memset(Xi, 0, sizeof Xi);
         cero_filtro();
         memset(ap, 0, sizeof ap); memset(prev, 0, sizeof prev);
-        aptr = ares = 0;
-        aEe = aEx = 0;
+        aptr = 0;
+        aEe = aEx = amej = ay2 = aesp = axy = acta = 0;
+        memset(hx, 0, sizeof hx); memset(he, 0, sizeof he); memset(eh, 0, sizeof eh);
     }
     void cero_filtro() {
         memset(Wr, 0, sizeof Wr); memset(Wi, 0, sizeof Wi);
+        memset(Vr, 0, sizeof Vr); memset(Vi, 0, sizeof Vi);
         for (auto &a : Pk) for (auto &b : a) for (float &v : b) v = .05f;
     }
 
@@ -217,27 +251,61 @@ struct Voz {
                 for (int k = 0; k < NB; k++) { yr[k] += wr[k] * xr[k] - wi[k] * xi[k]; yi[k] += wr[k] * xi[k] + wi[k] * xr[k]; }
             }
         a_tiempo(Yr, Yi, t1, t2);
+        // de un bloque al otro el filtro cambia: se pasa de a poco del anterior al nuevo para que no quede un escalón
+        float yv[B], Zr[NB] = {0}, Zi[NB] = {0};
+        memcpy(yv, t2.r + B, sizeof yv);
+        for (int ch = 0; ch < 2; ch++)
+            for (int m = 0; m < PART; m++) {
+                int q = (aptr + m) % PART;
+                const float *__restrict xr = Xr[ch][q], *__restrict xi = Xi[ch][q], *__restrict wr = Vr[ch][m], *__restrict wi = Vi[ch][m];
+                for (int k = 0; k < NB; k++) { Zr[k] += wr[k] * xr[k] - wi[k] * xi[k]; Zi[k] += wr[k] * xi[k] + wi[k] * xr[k]; }
+            }
+        memcpy(Vr, Wr, sizeof Wr); memcpy(Vi, Wi, sizeof Wi);
+        a_tiempo(Zr, Zi, t1, t2);
+        for (int i = 0; i < B; i++) { float u = (i + .5f) / B; yv[i] = u * yv[i] + (1 - u) * t2.r[B + i]; }
         float e[B];
-        double Ee = 0, Ex = 0;
-        for (int i = 0; i < B; i++) { e[i] = x[i] - t2.r[B + i]; Ee += e[i] * e[i]; Ex += x[i] * x[i]; }
+        double Ee = 0, Ex = 0, y2 = 0, xy = 0;
+        for (int i = 0; i < B; i++) { e[i] = x[i] - yv[i]; Ee += e[i] * e[i]; Ex += x[i] * x[i]; y2 += yv[i] * yv[i]; xy += yv[i] * x[i]; }
         aEe = .95 * aEe + .05 * Ee;
         aEx = .95 * aEx + .05 * Ex;
         if (aEe > 2 * aEx + 1e-8) {                          // empeora: volver a empezar
             cero_filtro();
             aEe = aEx;
+            for (int i = 0; i < B; i++) x[i] -= yv[i] * (1 - (i + .5f) / B);
             memset(Yr, 0, sizeof(float) * NB); memset(Yi, 0, sizeof(float) * NB);
             return;
         }
+        const bool sale = p[P_MON] > 0;                      // tu voz también sale por el parlante
         memcpy(x, e, sizeof e);
+        verde = false;
         if (pw < 1e-8) return;
+        // si el retardo cambia de golpe, lo aprendido deja de valer: venía cancelando bien y lo que predice ya no está
+        double c = aEe / (aEx + 1e-12);
+        ay2 = .95 * ay2 + .05 * y2;
+        axy = .95 * axy + .05 * xy;
+        amej = std::max(amej * .9996, amej + .02 * (1 - c - amej));
+        aesp = std::max(0.0, aesp - 1);
+        if (aesp == 0 && amej > .6 && c > .75 && ay2 > .15 * aEx && axy < .5 * ay2) {
+            for (auto &a : Pk) for (auto &b : a) for (float &v : b) v = .05f;
+            aesp = 190;
+        }
+        // cuánto dudar: si se oye casi solo parlante aprende rápido; si hay voz, con cautela, que una nota sostenida lo desarma
+        const double pos = std::max(0.0, axy), ro = std::min(1.0, pos * pos / (aEx * ay2 + 1e-14));
+        acta = std::min(acta + 1, 1e6);
+        verde = !sale && acta < 750 && amej < .9;
+        double du = acta > 375 ? pow(10, 1 - ro) : 1, dt = std::min(1.0, std::max(0.0, c + amej - 1.05)), qk = .005 * pow(10, -2 * dt);
+        du *= pow(10, 1.5 * dt);
+        if (sale) { du = 1; qk = .00012; }                   // si duda, se acopla
         memset(&t1, 0, sizeof t1);
         memcpy(t1.r + B, e, sizeof e);
         fft(t1, false, t2);
         float Er[NB], Ei[NB], G[NB];
+        const float d1 = (float)du, qf = (float)qk;
         for (int k = 0; k < NB; k++) {
             Er[k] = t2.r[k]; Ei[k] = t2.i[k];
-            ap[k] = .8f * ap[k] + .2f * (Er[k] * Er[k] + Ei[k] * Ei[k]);
-            G[k] = ap[k] + 1e-7f;
+            float q2 = Er[k] * Er[k] + Ei[k] * Ei[k];
+            ap[k] = .8f * ap[k] + .2f * q2;
+            G[k] = d1 * (sale ? ap[k] : std::max(ap[k], q2)) + 1e-7f;
         }
         for (int ch = 0; ch < 2; ch++)
             for (int m = 0; m < PART; m++) {
@@ -256,19 +324,63 @@ struct Voz {
                     float g = pk[k] * ig[k];
                     float a = wr[k] + g * (xr[k] * er[k] + xi[k] * ei[k]), b = wi[k] + g * (xr[k] * ei[k] - xi[k] * er[k]);
                     wr[k] = a; wi[k] = b;
-                    pk[k] = .9999f * (1.f - .5f * g * (xr[k] * xr[k] + xi[k] * xi[k])) * pk[k] + .00012f * (a * a + b * b) + 1e-9f;
+                    pk[k] = .9999f * (1.f - .5f * g * (xr[k] * xr[k] + xi[k] * xi[k])) * pk[k] + qf * (a * a + b * b) + 1e-9f;
                 }
             }
-        for (int r = 0; r < 8; r++) {                        // restricción temporal, por turnos
-            int j = ares;
-            ares = (j + 1) % (2 * PART);
-            float *wr = Wr[j / PART][j % PART], *wi = Wi[j / PART][j % PART];
-            a_tiempo(wr, wi, t1, t2);
+        // restricción temporal: cada partición es una respuesta de B muestras. Los dos canales van juntos en una FFT
+        for (int m = 0; m < PART; m++) {
+            if (sale && (m + aptr) % 9 >= 1) continue;
+            for (int k = 0; k < NB; k++) {
+                float ar = Wr[0][m][k], ai = Wi[0][m][k], br = Wr[1][m][k], bi = Wi[1][m][k];
+                t1.r[k] = ar - bi; t1.i[k] = ai + br;
+                if (k > 0 && k < B) { t1.r[NFFT - k] = ar + bi; t1.i[NFFT - k] = br - ai; }
+            }
+            fft(t1, true, t2);
             memset(&t1, 0, sizeof t1);
-            memcpy(t1.r, t2.r, sizeof(float) * B);
+            memcpy(t1.r, t2.r, sizeof(float) * B); memcpy(t1.i, t2.i, sizeof(float) * B);
             fft(t1, false, t2);
-            memcpy(wr, t2.r, sizeof(float) * NB); memcpy(wi, t2.i, sizeof(float) * NB);
+            for (int k = 0; k < NB; k++) {
+                const int o = (NFFT - k) % NFFT;
+                float zr = t2.r[k], zi = t2.i[k], yr = t2.r[o], yi = t2.i[o];
+                Wr[0][m][k] = .5f * (zr + yr); Wi[0][m][k] = .5f * (zi - yi);
+                Wr[1][m][k] = .5f * (zi + yi); Wi[1][m][k] = .5f * (yr - zr);
+            }
         }
+    }
+
+    // Lo que ayuda al juego a distinguir a la persona del parlante (app/huella.py): cuánto supera la voz al eco en los
+    // armónicos de la nota, y 13 números que describen el timbre
+    double eco() const { return verde ? std::max(st[19], 4 * aEx / B) : st[19]; }      // mientras aprende, todo lo que entra puede ser música
+
+    void pistas(double midi) {
+        static const Huellas H;
+        std::complex<float> o[NH / 2 + 1];
+        float t[NH];
+        arm = NADA;
+        if (p[P_AEC] > 0) {
+            for (int i = 0; i < NH; i++) t[i] = he[i] * H.w3[i];
+            H.f3(t, o);
+            for (int k = 0; k <= NH / 2; k++) eh[k] = std::max(std::norm(o[k]), .9f * eh[k]);
+            if (midi > 0) {
+                for (int i = 0; i < NH; i++) t[i] = hx[i] * H.w3[i];
+                H.f3(t, o);
+                double f = 440 * pow(2, (midi - 69) / 12), a = 1e-7, b = 1e-7;
+                for (int n = 1; n <= (int)std::min(14.0, 4500 / f); n++) {
+                    int c = (int)nearbyint(n * f * NH / FS);
+                    for (int k = c - 1; k < c + 2; k++) { a += std::norm(o[k]); b += eh[k]; }
+                }
+                arm = 10 * log10(a / b);
+            }
+        }
+        for (int i = 0; i < 1024; i++) t[i] = yh[NYIN - 1024 + i] * H.w1[i];
+        H.f1(t, o);
+        double l[22];
+        for (int b = 0; b < 22; b++) {
+            double s = 1e-9;
+            for (int k = 0; k <= 512; k++) s += H.banco[b][k] * std::norm(o[k]);
+            l[b] = log(s);
+        }
+        for (int c = 0; c < 13; c++) { tim[c] = 0; for (int b = 0; b < 22; b++) tim[c] += H.cs[c][b] * l[b]; }
     }
 
     // Reduce eco residual y ruido de fondo
@@ -411,12 +523,20 @@ struct Voz {
         filtros(x, 0, 1);
         float Yr[NB] = {0}, Yi[NB] = {0};
         if (p[P_AEC] > 0) {
+            float x0[B];
+            memcpy(x0, x, sizeof x0);
             aec(x, ref, Yr, Yi);
+            memmove(he, he + B, sizeof(float) * (NH - B));
+            for (int i = 0; i < B; i++) he[NH - B + i] = x0[i] - x[i];
             double ye = 0;
             for (int k = 8; k < 170; k++) ye += Yr[k] * Yr[k] + Yi[k] * Yi[k];
             st[19] = .7 * st[19] + .3 * ye * 2 / NFFT / NFFT;
         } else st[19] = 0;
         if (p[P_DEN] > .01 || p[P_AEC] > 0) espectral(x, Yr, Yi, p[P_AEC] > 0 ? p[P_SUPP] : 0, p[P_DEN]);
+        if (p[P_AEC] > 0) {
+            memmove(hx, hx + B, sizeof(float) * (NH - B));
+            memcpy(hx + NH - B, x, sizeof(float) * B);
+        }
         double rms = 0;
         for (int i = 0; i < B; i++) rms += x[i] * x[i];
         st[9] = .6 * st[9] + .4 * rms / B;
@@ -450,6 +570,7 @@ struct Voz {
                 if (cl > .5) st[7] = FS / f;
             } else st[4] = 0;
             st[5] = cl;
+            pistas(st[4]);
         }
         double midi = st[5] > .5 ? st[4] : 0;
         // --- puerta ---
