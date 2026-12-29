@@ -20,7 +20,7 @@ Si Windows muestra "Windows protegió su PC", es porque el archivo no está firm
 
 Necesita Windows 10 u 11 de 64 bits, internet, un micrófono y unos 2 GB libres.
 
-### [⬇ Descargar para Android](https://github.com/FelixAyram/FXstars/releases/download/v1.5.1/Karaoke-Fstars.apk)
+### [⬇ Descargar para Android](https://github.com/FelixAyram/FXstars/releases/download/v1.5.2/Karaoke-Fstars.apk)
 
 ![La app en un celular acostado, con las notas y la letra](fotos/celular.jpg)
 
