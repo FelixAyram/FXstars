@@ -20,11 +20,11 @@ Si Windows muestra "Windows protegió su PC", es porque el archivo no está firm
 
 Necesita Windows 10 u 11 de 64 bits, internet, un micrófono y unos 2 GB libres.
 
-### [⬇ Descargar para Android](https://github.com/FelixAyram/FXstars/releases/download/v1.3.0/Karaoke-Fstars.apk)
+### [⬇ Descargar para Android](https://github.com/FelixAyram/FXstars/releases/download/v1.5.0/Karaoke-Fstars.apk)
 
 ![La app en un celular acostado, con las notas y la letra](fotos/celular.jpg)
 
-Por ahora es la versión 1.3.0, sin las novedades de la 1.4.0 y la 1.5.0. Un solo APK para todos los celulares y tablets con Android 7 o más nuevo. Abrilo desde el celular: Android te pide permiso para instalar apps desde el navegador, porque no viene de Play Store.
+Un solo APK para todos los celulares y tablets con Android 7 o más nuevo. Abrilo desde el celular: Android te pide permiso para instalar apps desde el navegador, porque no viene de Play Store.
 
 - Canta una persona, con el micrófono del celular.
 - **Auriculares de cable:** te escuchás en vivo con autotune y efectos.
